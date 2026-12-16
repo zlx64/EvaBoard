@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useBooted } from "./boot";
+import { useCovered } from "./boot";
 
 const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -13,7 +13,7 @@ export function useSweep(target: number, ms = 1600): number {
   const [value, setValue] = useState(() => (reduced() ? target : 0));
   const from = useRef(value);
   const shown = useRef(value);
-  const booted = useBooted();
+  const booted = !useCovered();
   useEffect(() => {
     if (!booted) return;
     if (reduced()) {

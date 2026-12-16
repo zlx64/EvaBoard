@@ -9,8 +9,8 @@
     <title>EVABOARD</title>
     <!--
       The loading screen. It is plain HTML so it shows on the first paint, before the app's
-      script and fonts arrive, and stays until the first data is in and the page has been
-      drawn behind it (src/boot.ts takes it away). Colours follow the saved design style.
+      script and fonts arrive, and stays until the page behind it has fully settled. It comes
+      back over the content on every page change (src/boot.ts). Colours follow the saved style.
     -->
     <style>
       html,
@@ -26,8 +26,9 @@
         --bad: #ff2218;
         --glow: 0 0 10px rgba(240, 135, 36, 0.55);
         --p: 0;
+        --ease: steps(3, end);
         position: fixed;
-        inset: 0;
+        inset: var(--top, 0px) 0 0 0;
         z-index: 2147483000;
         display: grid;
         place-items: center;
@@ -35,14 +36,14 @@
         color: var(--ac);
         font: 600 15px/1.2 "Barlow Condensed", "Arial Narrow", sans-serif;
         letter-spacing: 0.18em;
-        transition: opacity 320ms steps(4, end), visibility 0s 320ms;
+        transition: opacity 200ms var(--ease), visibility 0s;
       }
       #eb-loader[data-theme="modern"] {
         --bg: #09090b;
         --ac: #d5b465;
         --dim: rgba(213, 180, 101, 0.18);
         --glow: none;
-        transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+        --ease: cubic-bezier(0.23, 1, 0.32, 1);
       }
       #eb-loader[data-theme="mono"] {
         --bg: #0a0a0a;
@@ -50,12 +51,23 @@
         --dim: rgba(233, 233, 233, 0.16);
         --ok: #e9e9e9;
         --glow: none;
-        transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+        --ease: cubic-bezier(0.23, 1, 0.32, 1);
       }
       #eb-loader.out {
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
+        transition: opacity 320ms var(--ease), visibility 0s 320ms;
+      }
+      #eb-loader.instant {
+        transition: none;
+      }
+      /* a page change: the screen covers the content under the header and menu */
+      #eb-loader[data-mode="page"] .ebl {
+        transform: scale(0.85);
+      }
+      #eb-loader[data-mode="page"] .ebl-mark {
+        display: none;
       }
       .ebl {
         display: flex;
@@ -168,6 +180,7 @@
       }
       @media (prefers-reduced-motion: reduce) {
         #eb-loader,
+        #eb-loader.out,
         .ebl-bar::before {
           transition: none;
         }

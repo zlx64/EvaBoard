@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EvaAlertFlash } from "./components/evangelion/alert-flash";
 import { EvaPostLayer } from "./components/evangelion/post/post-layer";
 import { playSfx } from "./components/evangelion/sfx";
-import { bootStep, finishBoot, useBooted } from "./boot";
+import { bootStep, cover, fitCover, setLoaderTheme, settled, uncover, useCurtain } from "./boot";
 import { EvaShell } from "./components/evangelion/shell";
 import { EvaPostProvider } from "./components/evangelion/theme";
 import { EvaStatTile, type EvaStatTone } from "./components/evangelion/sync/stat-tile";
@@ -48,6 +48,9 @@ function findIssues(d: Summary): Issue[] {
 }
 
 const SEEN_KEY = "evaboard.alarms-seen";
+
+const PAGE_LABEL: Record<Page, string> = { system: "SYSTEM RESOURCES", ai: "AI MODELS", containers: "CONTAINERS" };
+const pageLabel = (p: Page, sub: string | null) => PAGE_LABEL[p] + (sub ? ` / ${sub.toUpperCase()}` : "");
 
 /**
  * A red alarm this browser tab has not shown yet takes over the screen for a few seconds
@@ -112,38 +115,17 @@ export function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  const booted = useBooted();
+  const curtain = useCurtain();
   const hasData = !!data;
+  useEffect(() => setLoaderTheme(theme), [theme]);
   useEffect(() => {
     if (hasData) bootStep("link", "ok", "ONLINE");
     else if (error) bootStep("link", "fail", `RETRYING · ${error}`);
   }, [hasData, error]);
-  // the loading screen leaves once the first page has been laid out and its fonts are in
-  // (or after 4 s, so a font that never arrives does not keep it up)
-  useEffect(() => {
-    if (!hasData || booted) return;
-    let done = false;
-    bootStep("render", "wait", "DRAWING");
-    const finish = () => {
-      if (done) return;
-      done = true;
-      bootStep("render", "ok", "READY");
-      finishBoot();
-    };
-    const cap = window.setTimeout(finish, 4000);
-    const raf = requestAnimationFrame(() =>
-      requestAnimationFrame(() => void document.fonts.ready.then(() => requestAnimationFrame(finish))),
-    );
-    return () => {
-      done = true;
-      window.clearTimeout(cap);
-      cancelAnimationFrame(raf);
-    };
-  }, [hasData, booted]);
 
   const issues = useMemo(() => (data ? findIssues(data) : []), [data]);
   // alarms take over the screen only once the loading screen is gone
-  const { takeover, close } = useTakeover(data && booted ? issues : null);
+  const { takeover, close } = useTakeover(data && !curtain.covered ? issues : null);
   // a page whose source is switched off falls back to System resources
   const page: Page =
     data && ((route.page === "ai" && !data.ai.enabled) || (route.page === "containers" && !data.docker.enabled && !data.otherSites.length))
@@ -163,6 +145,53 @@ export function App() {
     return out;
   }, [data]);
   const stale = !!error || (data ? now - data.time > 20_000 : false);
+  const pageKey = `${page}/${route.sub ?? ""}`;
+  const linkState = { ok: !stale, text: stale ? `RETRYING${error ? ` · ${error}` : ""}` : "ONLINE" };
+
+  // a page change: the loading screen closes over the old page first, then the new one is put behind it
+  const navigate = useCallback(
+    (p: Page, sub: string | null = null) => {
+      const key = `${p}/${sub ?? ""}`;
+      if (key === pageKey) return;
+      void cover(key, pageLabel(p, sub), linkState).then(() => {
+        go(p, sub);
+        window.scrollTo(0, 0);
+        fitCover();
+      });
+    },
+    // linkState is read when the change starts
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pageKey, go, stale, error],
+  );
+  // Back, Forward or a typed address change the page without navigate(): cover it before it paints
+  const shownKey = useRef(pageKey);
+  useLayoutEffect(() => {
+    if (shownKey.current === pageKey) return;
+    shownKey.current = pageKey;
+    if (curtain.covered && (curtain.forKey === null || curtain.forKey === pageKey)) return;
+    void cover(pageKey, pageLabel(page, route.sub), linkState, true);
+    window.scrollTo(0, 0);
+    fitCover();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageKey]);
+  // the screen opens once the page it waits for is fully drawn
+  useEffect(() => {
+    if (!hasData || !curtain.covered) return;
+    if (curtain.forKey !== null && curtain.forKey !== pageKey) return;
+    let alive = true;
+    bootStep("render", "wait", "DRAWING");
+    void settled(
+      () => alive,
+      (text) => alive && bootStep("render", "wait", text),
+    ).then(() => {
+      if (!alive) return;
+      bootStep("render", "ok", "READY");
+      uncover();
+    });
+    return () => {
+      alive = false;
+    };
+  }, [hasData, curtain, pageKey]);
   const tone: EvaStatusTone = !data ? "neutral" : stale || issues.some((i) => i.level === "alert") ? "alert" : issues.length ? "warn" : "ok";
 
   return (
@@ -174,7 +203,7 @@ export function App() {
       <Header data={data} tone={tone} stale={stale} now={now} />
       <Nav
         page={page}
-        onPage={(p) => go(p)}
+        onPage={(p) => navigate(p)}
         theme={theme}
         onTheme={setTheme}
         show={{ system: true, ai: !data || data.ai.enabled, containers: !data || data.docker.enabled || data.otherSites.length > 0 }}
@@ -259,7 +288,7 @@ export function App() {
             </>
           ) : null}
 
-          {page === "ai" ? <AiPage ai={data.ai} open={route.sub} onOpen={(id) => go("ai", id)} /> : null}
+          {page === "ai" ? <AiPage ai={data.ai} open={route.sub} onOpen={(id) => navigate("ai", id)} /> : null}
 
           {page === "containers" ? (
             <>
