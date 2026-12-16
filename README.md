@@ -4,6 +4,8 @@ A monitoring dashboard for a self-hosted server in the style of an Evangelion co
 
 Nothing in the code is tied to one machine: every connection is an environment variable, and a source that isn't configured is left off the page.
 
+The menu has three pages: **System resources**, **AI models** and **Containers** (with any other Caddy sites under it). On the AI page, a click on a llama-swap model (for example the llama.cpp router) opens it: a system map of all its models and which one is in memory. The design switch in the menu bar picks EVA-UI's Original, Modern or Mono style; the choice is kept in the browser.
+
 The UI is built from [EVA-UI](https://www.ff.bio/ui/evangelion) components (MIT, Soham Waychal), vendored into `src/components/evangelion/`.
 
 ## What it reads
@@ -17,6 +19,7 @@ The UI is built from [EVA-UI](https://www.ff.bio/ui/evangelion) components (MIT,
 | Temperatures | `/sys/class/hwmon` | Chips whose driver or name is in `HWMON_SKIP` are never read (some GPUs wake from runtime suspend on any sysfs read). The driver is found with `readlink`, which does not touch the device. |
 | Containers, CPU and memory per container | Docker Engine API at `DOCKER_URL` | Only `GET /containers/json` and `GET /containers/{id}/stats`, so a read-only socket proxy (`CONTAINERS=1`, `POST=0`) is enough. |
 | AI models | llama-swap at `LLAMA_SWAP_URL`: `GET /v1/models` and `GET /running` | Neither loads a model. Aliases and TTL come from `llama-swap.yaml` when it is mounted. |
+| Which preset a llama.cpp router holds | llama-swap's log of that model, `GET /logs/stream/<model>`, read for about a second | Only while the router is running. The router's own `spawning server instance` / `model loaded` / `exited` lines say which preset is in memory. Reading the log is not a request to the model, so its idle timer is not reset. Routers are the models whose `cmd` uses `--models-preset`, `--models-dir` or `--models-max`, or the ones listed in `LLAMA_SWAP_ROUTERS`. |
 | Links | Caddyfile at `CADDYFILE` | Each `reverse_proxy` upstream that is a container name becomes an `https://` link to the site; a site filtered by `remote_ip` (directly or through an imported snippet) is marked LAN-only. A container named `<prefix><name>` (prefixes in `LINK_PROXY_PREFIXES`) also links `<name>`. Containers with a port published on all interfaces get `http://LAN_HOST:port`. `links.json` adds more. |
 
 Host samples are taken every 5 s and the last hour is kept in memory for the charts. Containers are polled every 10 s.
@@ -40,10 +43,11 @@ All environment variables, defaults in `server/config.ts`:
 | --- | --- | --- |
 | `EVABOARD_HOST` / `EVABOARD_PORT` | `0.0.0.0` / `7660` | Bind address. Behind a reverse proxy, bind to an address only the proxy reaches. |
 | `DOCKER_URL` | `http://127.0.0.1:2375` | Docker Engine API over HTTP. Empty hides the containers panel. |
-| `LLAMA_SWAP_URL` | unset | llama-swap as the server reaches it. Unset hides the AI panel. |
+| `LLAMA_SWAP_URL` | unset | llama-swap as the server reaches it. Unset hides the AI page. |
 | `LLAMA_SWAP_PUBLIC_URL` | unset | llama-swap as a browser reaches it, for links. |
 | `LLAMA_SWAP_UI_MODELS` | unset | Models that serve a web UI under `/upstream/<model>/`, comma separated. |
 | `LLAMA_SWAP_CONFIG` | `/config/llama-swap.yaml` | Optional. |
+| `LLAMA_SWAP_ROUTERS` | from `llama-swap.yaml` | llama-swap models that are llama.cpp routers, comma separated. Set it empty to turn off reading their logs. |
 | `CADDYFILE` | `/config/Caddyfile` | Optional. |
 | `LINKS_FILE` | `/config/links.json` | Optional, see `config/links.example.json`. |
 | `LINK_PROXY_PREFIXES` | `anubis-` | |

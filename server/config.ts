@@ -16,12 +16,16 @@ export const config = {
   port: num(env.EVABOARD_PORT, 7660),
   /** Docker Engine API over HTTP, ideally a read-only socket proxy. Empty disables the container panel. */
   dockerUrl: url(env.DOCKER_URL ?? "http://127.0.0.1:2375"),
-  /** llama-swap API, as this server reaches it. Unset hides the AI panel. Only /running and /v1/models are read. */
+  /** llama-swap API, as this server reaches it. Unset hides the AI page. Only /running, /v1/models and the
+   *  log of a running llama.cpp router are read; none of them starts a model. */
   llamaSwapUrl: url(env.LLAMA_SWAP_URL),
   /** llama-swap as a browser reaches it, for links to its UI. Unset: no links. */
   llamaSwapPublicUrl: url(env.LLAMA_SWAP_PUBLIC_URL),
   /** llama-swap models that serve a web UI under /upstream/<model>/ (comma separated). */
   llamaSwapUiModels: list(env.LLAMA_SWAP_UI_MODELS),
+  /** llama-swap models that are llama.cpp routers (--models-preset / --models-dir), comma separated.
+   *  Unset: found in llama-swap.yaml. Their presets show as loaded or not from the router's log. */
+  llamaSwapRouters: env.LLAMA_SWAP_ROUTERS === undefined ? null : list(env.LLAMA_SWAP_ROUTERS),
   /** Optional llama-swap.yaml, for each model's aliases and TTL. */
   llamaSwapConfig: env.LLAMA_SWAP_CONFIG ?? "/config/llama-swap.yaml",
   /** Optional Caddyfile, to turn containers into https links. */

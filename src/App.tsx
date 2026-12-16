@@ -4,13 +4,16 @@ import { EvaShell } from "./components/evangelion/shell";
 import { EvaStatTile, type EvaStatTone } from "./components/evangelion/sync/stat-tile";
 import type { EvaStatusTone } from "./components/evangelion/sync/status-plate";
 import { duration, pct, rate } from "./format";
-import { AiPanel } from "./panels/AiPanel";
+import { AiPage } from "./panels/AiPanel";
 import { ContainersPanel, containerTone } from "./panels/ContainersPanel";
 import { Header } from "./panels/Header";
+import { Nav } from "./panels/Nav";
 import { Panel } from "./panels/Panel";
 import { SystemPanel } from "./panels/SystemPanel";
 import type { Summary } from "./types";
+import { useRoute, type Page } from "./useRoute";
 import { useSummary } from "./useSummary";
+import { useTheme } from "./useTheme";
 
 interface Issue {
   level: "warn" | "alert";
@@ -41,6 +44,8 @@ const toneOf = (v: number, warn: number, alert: number): EvaStatTone => (v >= al
 
 export function App() {
   const { data, error } = useSummary(5000);
+  const { route, go } = useRoute();
+  const { theme, setTheme } = useTheme();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -48,12 +53,38 @@ export function App() {
   }, []);
 
   const issues = useMemo(() => (data ? findIssues(data) : []), [data]);
+  // a page whose source is switched off falls back to System resources
+  const page: Page =
+    data && ((route.page === "ai" && !data.ai.enabled) || (route.page === "containers" && !data.docker.enabled && !data.otherSites.length))
+      ? "system"
+      : route.page;
+  const badges = useMemo(() => {
+    if (!data) return {};
+    const out: Partial<Record<Page, { text: string; alert?: boolean }>> = {};
+    if (data.docker.enabled) {
+      const bad = data.docker.containers.filter((c) => containerTone(c) === "alert").length;
+      out.containers = { text: bad ? `${bad} !` : String(data.docker.containers.filter((c) => c.state === "running").length), alert: bad > 0 };
+    }
+    if (data.ai.enabled) {
+      const loaded = data.ai.models.filter((m) => !m.aliasOf && m.state).length;
+      out.ai = { text: data.ai.error ? "!" : loaded ? `${loaded} ON` : "IDLE", alert: !!data.ai.error };
+    }
+    return out;
+  }, [data]);
   const stale = !!error || (data ? now - data.time > 20_000 : false);
   const tone: EvaStatusTone = !data ? "neutral" : stale || issues.some((i) => i.level === "alert") ? "alert" : issues.length ? "warn" : "ok";
 
   return (
-    <EvaShell theme="original" className="eb-shell">
+    <EvaShell theme={theme} className="eb-shell">
       <Header data={data} tone={tone} stale={stale} now={now} />
+      <Nav
+        page={page}
+        onPage={(p) => go(p)}
+        theme={theme}
+        onTheme={setTheme}
+        show={{ system: true, ai: !data || data.ai.enabled, containers: !data || data.docker.enabled || data.otherSites.length > 0 }}
+        badges={badges}
+      />
       {!data ? (
         <main className="eb-main">
           <div className="eb-boot">
@@ -86,54 +117,61 @@ export function App() {
             </div>
           ) : null}
 
-          <div className="eb-tiles" style={{ ["--tiles" as string]: 5 + Number(data.docker.enabled) + Number(data.ai.enabled) }}>
-            <EvaStatTile label="CPU" labelJp="演算" value={pct(data.host.cpu.percent, 0).replace("%", "")} unit="%" caption={`load ${data.host.load.map((l) => l.toFixed(2)).join(" ")}`} tone={toneOf(data.host.cpu.percent, 75, 90)} />
-            <EvaStatTile
-              label="MEMORY"
-              labelJp="記憶"
-              value={((data.host.memory.used / data.host.memory.total) * 100).toFixed(0)}
-              unit="%"
-              caption={`${(data.host.memory.used / 1024 ** 3).toFixed(1)} of ${(data.host.memory.total / 1024 ** 3).toFixed(0)} GiB`}
-              tone={toneOf((data.host.memory.used / data.host.memory.total) * 100, 80, 90)}
-            />
-            <EvaStatTile label="NET IN" labelJp="受信" value={rate(data.host.network.rx)[0]} unit={rate(data.host.network.rx)[1]} caption={data.host.network.iface || "—"} />
-            <EvaStatTile label="NET OUT" labelJp="送信" value={rate(data.host.network.tx)[0]} unit={rate(data.host.network.tx)[1]} caption={data.host.network.iface || "—"} />
-            {data.docker.enabled ? <EvaStatTile
-              label="CONTAINERS"
-              labelJp="稼働"
-              value={data.docker.containers.filter((c) => c.state === "running").length}
-              unit={`/${data.docker.containers.length}`}
-              caption={`${data.docker.containers.filter((c) => containerTone(c) === "alert").length} need attention`}
-              tone={data.docker.containers.some((c) => containerTone(c) === "alert") ? "alert" : "ok"}
-            /> : null}
-            {data.ai.enabled ? <EvaStatTile
-              label="AI"
-              labelJp="人工知能"
-              value={data.ai.models.filter((m) => !m.aliasOf && m.state).length}
-              unit="loaded"
-              caption={`${data.ai.models.filter((m) => !m.aliasOf).length} upstreams · ${data.ai.models.length} ids`}
-              tone={data.ai.error ? "alert" : "default"}
-            /> : null}
-            <EvaStatTile label="UPTIME" labelJp="稼働時間" value={duration(data.host.uptime)} caption={data.host.hostname} />
-          </div>
-
-          <div className="eb-grid" data-single={data.ai.enabled ? undefined : ""}>
-            <SystemPanel host={data.host} />
-            {data.ai.enabled ? <AiPanel ai={data.ai} /> : null}
-          </div>
-
-          {data.docker.enabled ? <ContainersPanel docker={data.docker} /> : null}
-
-          {data.otherSites.length ? (
-            <Panel code="04" title="Other services" jp="外部" className="eb-other">
-              <div className="eb-links">
-                {data.otherSites.map((s) => (
-                  <a key={s.host} className="eb-link" data-kind="caddy" href={s.url} target="_blank" rel="noreferrer" title={`→ ${s.upstream}`}>
-                    {s.host}
-                  </a>
-                ))}
+          {page === "system" ? (
+            <>
+              <div className="eb-tiles" style={{ ["--tiles" as string]: 5 + Number(data.docker.enabled) + Number(data.ai.enabled) }}>
+                <EvaStatTile label="CPU" labelJp="演算" value={pct(data.host.cpu.percent, 0).replace("%", "")} unit="%" caption={`load ${data.host.load.map((l) => l.toFixed(2)).join(" ")}`} tone={toneOf(data.host.cpu.percent, 75, 90)} />
+                <EvaStatTile
+                  label="MEMORY"
+                  labelJp="記憶"
+                  value={((data.host.memory.used / data.host.memory.total) * 100).toFixed(0)}
+                  unit="%"
+                  caption={`${(data.host.memory.used / 1024 ** 3).toFixed(1)} of ${(data.host.memory.total / 1024 ** 3).toFixed(0)} GiB`}
+                  tone={toneOf((data.host.memory.used / data.host.memory.total) * 100, 80, 90)}
+                />
+                <EvaStatTile label="NET IN" labelJp="受信" value={rate(data.host.network.rx)[0]} unit={rate(data.host.network.rx)[1]} caption={data.host.network.iface || "—"} />
+                <EvaStatTile label="NET OUT" labelJp="送信" value={rate(data.host.network.tx)[0]} unit={rate(data.host.network.tx)[1]} caption={data.host.network.iface || "—"} />
+                {data.docker.enabled ? <EvaStatTile
+                  label="CONTAINERS"
+                  labelJp="稼働"
+                  value={data.docker.containers.filter((c) => c.state === "running").length}
+                  unit={`/${data.docker.containers.length}`}
+                  caption={`${data.docker.containers.filter((c) => containerTone(c) === "alert").length} need attention`}
+                  tone={data.docker.containers.some((c) => containerTone(c) === "alert") ? "alert" : "ok"}
+                /> : null}
+                {data.ai.enabled ? <EvaStatTile
+                  label="AI"
+                  labelJp="人工知能"
+                  value={data.ai.models.filter((m) => !m.aliasOf && m.state).length}
+                  unit="loaded"
+                  caption={`${data.ai.models.filter((m) => !m.aliasOf).length} upstreams · ${data.ai.models.length} ids`}
+                  tone={data.ai.error ? "alert" : "default"}
+                /> : null}
+                <EvaStatTile label="UPTIME" labelJp="稼働時間" value={duration(data.host.uptime)} caption={data.host.hostname} />
               </div>
-            </Panel>
+
+              <SystemPanel host={data.host} />
+            </>
+          ) : null}
+
+          {page === "ai" ? <AiPage ai={data.ai} open={route.sub} onOpen={(id) => go("ai", id)} /> : null}
+
+          {page === "containers" ? (
+            <>
+              {data.docker.enabled ? <ContainersPanel docker={data.docker} /> : null}
+              {data.otherSites.length ? (
+                <Panel code="04" title="Other services" jp="外部" className="eb-other">
+                  <p className="eb-dim eb-other-note">Sites in the Caddyfile that no container on this host serves.</p>
+                  <div className="eb-links">
+                    {data.otherSites.map((s) => (
+                      <a key={s.host} className="eb-link" data-kind="caddy" href={s.url} target="_blank" rel="noreferrer" title={`→ ${s.upstream}`}>
+                        {s.host}
+                      </a>
+                    ))}
+                  </div>
+                </Panel>
+              ) : null}
+            </>
           ) : null}
 
           <footer className="eb-foot">

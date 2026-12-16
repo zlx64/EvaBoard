@@ -137,12 +137,15 @@ export async function demoSummary() {
   });
   const hist = history(now);
   const last = hist[hist.length - 1];
+  const base = { description: null, ttl: 900, link: null, router: false, memory: null } as const;
   const models: AiModel[] = [
-    { id: "llm", name: "llama.cpp (chat models)", description: null, aliasOf: null, state: "ready", ttl: 900, link: null },
-    { id: "qwen3-30b-a3b", name: null, description: null, aliasOf: "llm", state: "ready", ttl: 900, link: null },
-    { id: "gemma-3-27b", name: null, description: null, aliasOf: "llm", state: "ready", ttl: 900, link: null },
-    { id: "embed", name: "Embeddings", description: null, aliasOf: null, state: null, ttl: 300, link: null },
-    { id: "sdxl", name: "Stable Diffusion XL", description: "Text-to-image.", aliasOf: null, state: null, ttl: 600, link: "https://ai.home.arpa/upstream/sdxl/" },
+    { ...base, id: "llm", name: "llama.cpp router (use a preset name below)", aliasOf: null, state: "ready", router: true },
+    { ...base, id: "qwen3-30b-a3b", name: null, aliasOf: "llm", state: "ready", memory: "loaded" },
+    { ...base, id: "gemma-3-27b", name: null, aliasOf: "llm", state: "ready" },
+    { ...base, id: "mistral-small-24b", name: null, aliasOf: "llm", state: "ready" },
+    { ...base, id: "phi-4", name: null, aliasOf: "llm", state: "ready" },
+    { ...base, id: "embed", name: "Embeddings", aliasOf: null, state: null, ttl: 300 },
+    { ...base, id: "sdxl", name: "Stable Diffusion XL", description: "Text-to-image.", aliasOf: null, state: null, ttl: 600, link: "https://ai.home.arpa/upstream/sdxl/" },
   ];
   const perCore = Array.from({ length: 8 }, (_, i) => Math.max(0, Math.min(100, last.cpu + 18 * Math.sin(now / 3000 + i * 1.3))));
   return {

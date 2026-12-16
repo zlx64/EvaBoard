@@ -144,6 +144,52 @@ a {
   text-align: center;
 }
 
+
+/* ------------------------------------------------------------------ menu */
+.eb-nav {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px 0;
+  background: var(--eu-bg);
+}
+.eb-tablist {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1.5px solid var(--eu-border);
+  border-bottom-width: 2px;
+}
+.eb-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  font-size: 15px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.eb-tab-jp {
+  font: 800 13px/1 var(--eva-mincho), serif;
+  letter-spacing: 0;
+  opacity: 0.8;
+}
+.eb-tab-badge {
+  padding: 2px 6px;
+  border: 1px solid currentColor;
+  font: 400 11px/1 var(--eva-mono), monospace;
+  letter-spacing: 0.04em;
+}
+.eb-tab-badge[data-alert] {
+  border-color: var(--eu-alert);
+  background: var(--eu-alert);
+  color: var(--eu-alert-lift);
+}
+.eb-theme {
+  align-self: center;
+  flex: 0 0 auto;
+}
+
 /* ------------------------------------------------------------------- main */
 .eb-main {
   display: flex;
@@ -382,6 +428,91 @@ a {
   text-decoration: none;
 }
 
+
+.eb-ai-map {
+  margin: 2px 0 16px;
+  padding: 6px 0;
+  border: 1.5px solid var(--eu-border-soft);
+  background: var(--eu-bg);
+}
+.eb-chamber {
+  padding: 0;
+}
+.eb-chamber-open {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.eb-chamber-open .eu-chamber-verdict {
+  margin-top: auto;
+}
+@media (hover: hover) {
+  .eb-chamber-open:hover .eu-chamber-name {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
+/* the preset the router holds: heavier frame and a dot */
+.eb-chamber-aliases span[data-memory] {
+  border-width: 2px;
+  font-weight: 700;
+}
+.eb-chamber-aliases span[data-memory]::before {
+  content: "● ";
+}
+.eb-ai-map .eu-sysmap-svg {
+  max-height: min(560px, 62vh);
+}
+.eb-detail-aside {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.eb-detail-aside .eu-btn {
+  min-height: 0;
+  padding: 6px 12px;
+}
+.eb-detail-desc {
+  margin: 0 0 12px;
+  font: 400 12.5px/1.45 var(--eva-mono), monospace;
+  color: var(--eu-muted);
+}
+.eb-detail-table tr[data-on] .eb-cname {
+  color: var(--eu-mint);
+}
+.eb-mem {
+  display: inline-block;
+  padding: 3px 7px;
+  border: 1px solid var(--eu-border);
+  font: 700 11px/1 var(--eva-telop), sans-serif;
+  letter-spacing: 0.1em;
+  color: var(--eu-muted);
+}
+.eb-mem[data-state="loaded"] {
+  border-color: var(--eu-mint);
+  background: var(--eu-mint);
+  color: #04140a;
+}
+.eb-mem[data-state="loading"],
+.eb-mem[data-state="stopping"] {
+  border-color: var(--eu-accent);
+  color: var(--eu-accent);
+}
+.eb-other-note {
+  margin: 0 0 10px;
+  font: 400 12px/1.4 var(--eva-mono), monospace;
+}
+
 /* ------------------------------------------------------------ containers */
 .eb-count {
   font: 700 14px/1 var(--eva-telop), sans-serif;
@@ -570,6 +701,143 @@ a {
   color: var(--eu-muted);
 }
 
+
+/* --------------------------------------------------- Modern and Mono
+   EVA-UI's themes restyle its own components; these follow them for the
+   EvaBoard pieces: solid square cards, hairlines, no scanlines, no tape. */
+.eu-shell[data-fui].eb-shell {
+  background-image: none;
+}
+.eu-shell[data-fui] .eb-top {
+  border-bottom: 1px solid var(--fx-line);
+}
+.eu-shell[data-fui] .eb-top::after {
+  display: none;
+}
+.eu-shell[data-fui] :is(.eb-brand-name, .eb-clock) {
+  text-shadow: none;
+}
+.eu-shell[data-fui] .eb-brand-name {
+  font: 600 22px/1 var(--eva-geist), sans-serif;
+  letter-spacing: 0.08em;
+  color: var(--fx-white);
+}
+.eu-shell[data-fui] .eb-brand-mark {
+  width: 26px;
+  height: 30px;
+  box-shadow: none;
+}
+.eu-shell[data-fui] .eb-brand-mark::after {
+  inset: 5px 6px;
+}
+.eu-shell[data-fui] :is(.eb-clock-hm, .eb-clock-s) {
+  font-family: var(--eva-geist-mono), monospace;
+  font-weight: 500;
+}
+.eu-shell[data-fui] .eb-clock-hm {
+  font-size: 30px;
+}
+.eu-shell[data-fui] .eb-clock-s {
+  font-size: 14px;
+}
+.eu-shell[data-fui] .eb-nav {
+  padding-top: 16px;
+}
+.eu-shell[data-fui] .eb-tablist {
+  border: 0;
+  border-bottom: 1px solid var(--fx-line);
+  background: transparent;
+}
+.eu-shell[data-fui] .eb-tab {
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  font-size: 12px;
+}
+.eu-shell[data-fui] .eb-tab[aria-selected="true"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--fx-yellow);
+  box-shadow: inset 0 -1px 0 var(--fx-yellow);
+}
+.eu-shell[data-fui] .eb-tab-jp {
+  display: none;
+}
+.eu-shell[data-fui] .eb-tab-badge {
+  border-color: var(--fx-line-2);
+  color: var(--eu-muted);
+}
+.eu-shell[data-fui] .eb-tab-badge[data-alert] {
+  border-color: var(--fx-red);
+  background: transparent;
+  color: var(--fx-red);
+}
+.eu-shell[data-fui] .eb-main {
+  gap: 24px;
+}
+.eu-shell[data-fui] :is(.eb-panel, .eb-tiles, .eb-alarm) {
+  border: 0;
+  background: var(--fx-card);
+  box-shadow: none;
+  clip-path: none;
+}
+.eu-shell[data-fui] .eb-alarm {
+  box-shadow: inset 2px 0 0 var(--fx-red);
+}
+.eu-shell[data-fui] .eb-panel::before {
+  display: none;
+}
+.eu-shell[data-fui] .eb-panel-head {
+  padding: 24px 24px 6px;
+  border-bottom: 0;
+  background: transparent;
+}
+.eu-shell[data-fui] .eb-panel-code {
+  min-width: 0;
+  margin: 0;
+  background: transparent;
+  color: var(--eu-muted);
+  font: 500 12px/1 var(--eva-geist-mono), monospace;
+}
+.eu-shell[data-fui] .eb-panel-title {
+  font: 600 18px/1.4 var(--eva-geist), sans-serif;
+  letter-spacing: 0.05em;
+  color: var(--fx-white);
+}
+.eu-shell[data-fui] .eb-panel-jp {
+  display: none;
+}
+.eu-shell[data-fui] .eb-panel-body {
+  padding: 16px 24px 24px;
+}
+.eu-shell[data-fui] .eb-tiles > .eu-sync-ro + .eu-sync-ro {
+  border-left-color: var(--fx-line);
+}
+.eu-shell[data-fui] .eb-hex {
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+}
+.eu-shell[data-fui] .eb-ai-map {
+  border-color: transparent;
+  background: transparent;
+}
+.eu-shell[data-fui] .eb-mem {
+  border-color: var(--fx-line-2);
+  font-family: var(--eva-geist), sans-serif;
+  font-weight: 500;
+}
+.eu-shell[data-fui] .eb-mem[data-state="loaded"] {
+  border-color: var(--fx-yellow);
+  background: transparent;
+  color: var(--fx-yellow);
+}
+.eu-shell[data-fui] .eb-foot {
+  border-top-color: var(--fx-line);
+}
+.eu-shell[data-fui] .eb-error {
+  border-width: 1px;
+}
+
 /* ------------------------------------------------------------ responsive */
 @media (max-width: 1280px) {
   .eb-grid {
@@ -598,6 +866,22 @@ a {
   }
   .eb-alarm {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .eb-nav {
+    flex-direction: column;
+    padding: 10px 10px 0;
+  }
+  .eb-tab {
+    padding: 9px 10px;
+    font-size: 13px;
+  }
+  .eb-tab-jp {
+    display: none;
+  }
+  .eb-theme {
+    align-self: flex-end;
   }
 }
 @media (max-width: 640px) {
