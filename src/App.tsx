@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { EvaAlertFlash } from "./components/evangelion/alert-flash";
 import { EvaPostLayer } from "./components/evangelion/post/post-layer";
 import { playSfx } from "./components/evangelion/sfx";
+import { bootStep, finishBoot, useBooted } from "./boot";
 import { EvaShell } from "./components/evangelion/shell";
 import { EvaPostProvider } from "./components/evangelion/theme";
 import { EvaStatTile, type EvaStatTone } from "./components/evangelion/sync/stat-tile";
@@ -111,8 +112,38 @@ export function App() {
     return () => window.clearInterval(id);
   }, []);
 
+  const booted = useBooted();
+  const hasData = !!data;
+  useEffect(() => {
+    if (hasData) bootStep("link", "ok", "ONLINE");
+    else if (error) bootStep("link", "fail", `RETRYING · ${error}`);
+  }, [hasData, error]);
+  // the loading screen leaves once the first page has been laid out and its fonts are in
+  // (or after 4 s, so a font that never arrives does not keep it up)
+  useEffect(() => {
+    if (!hasData || booted) return;
+    let done = false;
+    bootStep("render", "wait", "DRAWING");
+    const finish = () => {
+      if (done) return;
+      done = true;
+      bootStep("render", "ok", "READY");
+      finishBoot();
+    };
+    const cap = window.setTimeout(finish, 4000);
+    const raf = requestAnimationFrame(() =>
+      requestAnimationFrame(() => void document.fonts.ready.then(() => requestAnimationFrame(finish))),
+    );
+    return () => {
+      done = true;
+      window.clearTimeout(cap);
+      cancelAnimationFrame(raf);
+    };
+  }, [hasData, booted]);
+
   const issues = useMemo(() => (data ? findIssues(data) : []), [data]);
-  const { takeover, close } = useTakeover(data ? issues : null);
+  // alarms take over the screen only once the loading screen is gone
+  const { takeover, close } = useTakeover(data && booted ? issues : null);
   // a page whose source is switched off falls back to System resources
   const page: Page =
     data && ((route.page === "ai" && !data.ai.enabled) || (route.page === "containers" && !data.docker.enabled && !data.otherSites.length))
@@ -164,14 +195,8 @@ export function App() {
         duration={4000}
         onDone={close}
       />
-      {!data ? (
-        <main className="eb-main">
-          <div className="eb-boot">
-            <span className="eb-boot-jp">接続中</span>
-            <span>{error ? `CONNECTION FAILED · ${error}` : "ESTABLISHING LINK"}</span>
-          </div>
-        </main>
-      ) : (
+      {/* until the first data arrives the loading screen (index.html, src/boot.ts) covers the page */}
+      {!data ? null : (
         <main className="eb-main" key={`${page}/${route.sub ?? ""}`}>
           {issues.length || stale ? (
             <div className="eb-alarm" role="alert">

@@ -7,8 +7,209 @@
     <meta name="theme-color" content="#060405" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>EVABOARD</title>
+    <!--
+      The loading screen. It is plain HTML so it shows on the first paint, before the app's
+      script and fonts arrive, and stays until the first data is in and the page has been
+      drawn behind it (src/boot.ts takes it away). Colours follow the saved design style.
+    -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #060405;
+      }
+      #eb-loader {
+        --bg: #060405;
+        --ac: #f08724;
+        --dim: rgba(240, 135, 36, 0.22);
+        --ok: #5ee39b;
+        --bad: #ff2218;
+        --glow: 0 0 10px rgba(240, 135, 36, 0.55);
+        --p: 0;
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: grid;
+        place-items: center;
+        background: var(--bg);
+        color: var(--ac);
+        font: 600 15px/1.2 "Barlow Condensed", "Arial Narrow", sans-serif;
+        letter-spacing: 0.18em;
+        transition: opacity 320ms steps(4, end), visibility 0s 320ms;
+      }
+      #eb-loader[data-theme="modern"] {
+        --bg: #09090b;
+        --ac: #d5b465;
+        --dim: rgba(213, 180, 101, 0.18);
+        --glow: none;
+        transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+      }
+      #eb-loader[data-theme="mono"] {
+        --bg: #0a0a0a;
+        --ac: #e9e9e9;
+        --dim: rgba(233, 233, 233, 0.16);
+        --ok: #e9e9e9;
+        --glow: none;
+        transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+      }
+      #eb-loader.out {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .ebl {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        width: min(420px, 86vw);
+      }
+      .ebl-mark {
+        position: relative;
+        width: 54px;
+        height: 62px;
+        background: var(--ac);
+        clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+        animation: ebl-blink 1.2s steps(1, end) infinite;
+      }
+      .ebl-mark::after {
+        content: "";
+        position: absolute;
+        inset: 9px 11px;
+        background: var(--bg);
+        clip-path: inherit;
+      }
+      .ebl-name {
+        font-size: 30px;
+        font-weight: 700;
+        letter-spacing: 0.32em;
+        text-shadow: var(--glow);
+      }
+      .ebl-jp {
+        margin-top: -6px;
+        font: 800 44px/1 "Shippori Mincho B1", "Yu Mincho", "Hiragino Mincho ProN", serif;
+        letter-spacing: 0.12em;
+        text-shadow: var(--glow);
+      }
+      .ebl-bar {
+        position: relative;
+        width: 100%;
+        height: 10px;
+        margin-top: 6px;
+        border: 1px solid var(--ac);
+        background: repeating-linear-gradient(90deg, var(--dim) 0 6px, transparent 6px 9px);
+        overflow: hidden;
+      }
+      .ebl-bar::before {
+        content: "";
+        position: absolute;
+        inset: 1px auto 1px 1px;
+        width: calc((100% - 2px) * var(--p));
+        background: var(--ac);
+        transition: width 240ms steps(3, end);
+      }
+      .ebl-bar::after {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 22%;
+        background: linear-gradient(90deg, transparent, var(--ac), transparent);
+        opacity: 0.55;
+        animation: ebl-sweep 1.4s linear infinite;
+      }
+      .ebl-steps {
+        width: 100%;
+        margin: 4px 0 0;
+        padding: 0;
+        list-style: none;
+        font-family: ui-monospace, "SF Mono", Consolas, monospace;
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0.12em;
+      }
+      .ebl-steps li {
+        display: flex;
+        gap: 10px;
+        padding: 3px 0;
+        border-bottom: 1px dashed var(--dim);
+      }
+      .ebl-steps span {
+        flex: 1;
+        opacity: 0.8;
+      }
+      .ebl-steps b {
+        font-weight: 600;
+        max-width: 60%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .ebl-steps [data-state="wait"] b {
+        animation: ebl-blink 1s steps(1, end) infinite;
+      }
+      .ebl-steps [data-state="ok"] b {
+        color: var(--ok);
+      }
+      .ebl-steps [data-state="fail"] b {
+        color: var(--bad);
+      }
+      @keyframes ebl-blink {
+        50% {
+          opacity: 0.35;
+        }
+      }
+      @keyframes ebl-sweep {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(460%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #eb-loader,
+        .ebl-bar::before {
+          transition: none;
+        }
+        .ebl-mark,
+        .ebl-bar::after,
+        .ebl-steps [data-state="wait"] b {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="eb-loader" role="status" aria-live="polite" aria-label="Loading EVABOARD">
+      <div class="ebl">
+        <span class="ebl-mark" aria-hidden="true"></span>
+        <div class="ebl-name">EVABOARD</div>
+        <div class="ebl-jp" aria-hidden="true">起動中</div>
+        <div class="ebl-bar" aria-hidden="true"></div>
+        <ul class="ebl-steps">
+          <li data-step="ui" data-state="wait"><span>INTERFACE</span><b>LOADING</b></li>
+          <li data-step="link" data-state="wait"><span>DATA LINK</span><b>CONNECTING</b></li>
+          <li data-step="render" data-state="wait"><span>DISPLAY</span><b>STANDBY</b></li>
+        </ul>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var theme = "original";
+        try {
+          theme = localStorage.getItem("evaboard.theme") || theme;
+        } catch (e) {}
+        var bg = { modern: "#09090b", mono: "#0a0a0a" }[theme] || "#060405";
+        document.getElementById("eb-loader").setAttribute("data-theme", theme);
+        document.documentElement.style.background = bg;
+        document.documentElement.setAttribute("data-booting", "");
+        // ask for the first data now, while the app's script is still downloading
+        try {
+          window.__ebFirst = fetch("/api/summary", { cache: "no-store" });
+          window.__ebFirst.catch(function () {});
+        } catch (e) {}
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

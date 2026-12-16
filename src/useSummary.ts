@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { takeFirstSummary } from "./boot";
 import type { Summary } from "./types";
 
 /** Polls /api/summary. Keeps the last good payload on screen when a poll fails. */
@@ -11,7 +12,8 @@ export function useSummary(intervalMs = 5000) {
     let alive = true;
     const tick = async () => {
       try {
-        const res = await fetch("/api/summary", { cache: "no-store" });
+        // the first answer comes from the request index.html already started
+        const res = await (takeFirstSummary() ?? fetch("/api/summary", { cache: "no-store" }));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = (await res.json()) as Summary;
         if (alive) {
