@@ -18,6 +18,8 @@ export function Nav({
   badges,
   sound,
   onSound,
+  fx,
+  onFx,
 }: {
   page: Page;
   onPage: (p: Page) => void;
@@ -28,6 +30,8 @@ export function Nav({
   badges: Partial<Record<Page, { text: string; alert?: boolean }>>;
   sound: boolean;
   onSound: (on: boolean) => void;
+  fx: boolean;
+  onFx: (on: boolean) => void;
 }) {
   return (
     <nav className="eb-nav" aria-label="Pages">
@@ -77,6 +81,18 @@ export function Nav({
             {t.label}
           </button>
         ))}
+      </div>
+      <div className="eu-seg eb-sound" role="group" aria-label="Post-processing">
+        <button
+          type="button"
+          className="eu-seg-item"
+          aria-pressed={fx}
+          data-selected={fx ? "" : undefined}
+          title={`Post-processing ${fx ? "on" : "off"}: film grain, vignette and bloom in Modern and Mono, glow in Original (P)`}
+          onClick={() => onFx(!fx)}
+        >
+          <span aria-hidden>{fx ? "●" : "○"}</span> FX
+        </button>
       </div>
       <div className="eu-seg eb-sound" role="group" aria-label="Sound">
         <button

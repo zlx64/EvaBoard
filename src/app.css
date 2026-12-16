@@ -397,14 +397,14 @@ a {
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   gap: 14px;
 }
-.eb-sys-meters,
+.eb-sys-charts,
 .eb-sys-side {
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
 }
-.eb-sys-meters .eu-field-label {
+.eb-storage-meters .eu-field-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -416,12 +416,6 @@ a {
 }
 .eb-temps .eu-life-head {
   margin-bottom: 4px;
-}
-.eb-charts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 14px;
 }
 
 /* -------------------------------------------------------------------- AI */
@@ -914,8 +908,7 @@ a {
   .eb-top-meta {
     display: none;
   }
-  .eb-sys-grid,
-  .eb-charts {
+  .eb-sys-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .eb-alarm {
@@ -987,14 +980,11 @@ a {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.eb-pools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.eb-storage-meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 14px;
   margin-top: 14px;
-  font: 400 11px/1 var(--eva-mono), monospace;
-  letter-spacing: 0.06em;
 }
 .eb-ai-moving {
   margin-top: 12px;

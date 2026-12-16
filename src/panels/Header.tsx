@@ -9,7 +9,7 @@ export function Header({ data, tone, stale, now }: { data: Summary | null; tone:
   const mm = String(t.getMinutes()).padStart(2, "0");
   const ss = String(t.getSeconds()).padStart(2, "0");
   return (
-    <header className="eb-top">
+    <header className="eb-top" data-bloom-occlude>
       <div className="eb-brand">
         <span className="eb-brand-mark" aria-hidden />
         <div>

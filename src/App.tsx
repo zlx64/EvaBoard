@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EvaAlertFlash } from "./components/evangelion/alert-flash";
+import { EvaPostLayer } from "./components/evangelion/post/post-layer";
 import { playSfx } from "./components/evangelion/sfx";
 import { EvaShell } from "./components/evangelion/shell";
+import { EvaPostProvider } from "./components/evangelion/theme";
 import { EvaStatTile, type EvaStatTone } from "./components/evangelion/sync/stat-tile";
 import type { EvaStatusTone } from "./components/evangelion/sync/status-plate";
 import { duration, pct, rate } from "./format";
@@ -14,6 +16,7 @@ import { StoragePanel } from "./panels/StoragePanel";
 import { SystemPanel } from "./panels/SystemPanel";
 import type { Summary } from "./types";
 import { useRoute, type Page } from "./useRoute";
+import { useFx } from "./useFx";
 import { useSound } from "./useSound";
 import { useSummary } from "./useSummary";
 import { useTheme } from "./useTheme";
@@ -101,6 +104,7 @@ export function App() {
   const { route, go } = useRoute();
   const { theme, setTheme } = useTheme();
   const { sound, setSound } = useSound();
+  const { fx, setFx } = useFx();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -131,7 +135,11 @@ export function App() {
   const tone: EvaStatusTone = !data ? "neutral" : stale || issues.some((i) => i.level === "alert") ? "alert" : issues.length ? "warn" : "ok";
 
   return (
-    <EvaShell theme={theme} className="eb-shell">
+    <EvaShell theme={theme} postProcessing={fx} className="eb-shell">
+      {/* EVA-UI post-processing: WebGPU grain, vignette and bloom in Modern and Mono (P toggles it) */}
+      <EvaPostProvider enabled={fx} onEnabledChange={setFx}>
+        <EvaPostLayer theme={theme} />
+      </EvaPostProvider>
       <Header data={data} tone={tone} stale={stale} now={now} />
       <Nav
         page={page}
@@ -142,6 +150,11 @@ export function App() {
         badges={badges}
         sound={sound}
         onSound={setSound}
+        fx={fx}
+        onFx={(on) => {
+          playSfx("click");
+          setFx(on);
+        }}
       />
       <EvaAlertFlash
         open={!!takeover}

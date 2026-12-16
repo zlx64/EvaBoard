@@ -70,6 +70,12 @@ export interface EvaHexFieldProps {
   spreadLoop?: boolean;
   /** spread mode: drive the front yourself, 0 (seed) to 1 (covered); overrides the clock */
   spreadProgress?: number;
+  /**
+   * spread mode (EvaBoard addition): how busy the field is, 0 (still) to 1.
+   * Sets how fast the taken cells boil and how many flicker at once; omit
+   * for the default boil.
+   */
+  activity?: number;
   /** accessible name of the canvas */
   ariaLabel?: string;
   className?: string;
@@ -128,6 +134,7 @@ export function EvaHexField({
   spreadCurve = "linear",
   spreadLoop = false,
   spreadProgress,
+  activity,
   ariaLabel,
   className,
 }: EvaHexFieldProps) {
@@ -140,14 +147,14 @@ export function EvaHexField({
   });
   const ripplesRef = useRef<Ripple[]>([]);
   const theme = useEvaTheme();
-  const propsRef = useRef({ mode, intensity, interactive, theme, spreadDuration, spreadCurve, spreadLoop, spreadProgress });
+  const propsRef = useRef({ mode, intensity, interactive, theme, spreadDuration, spreadCurve, spreadLoop, spreadProgress, activity });
   // the spread clock: time along the front (0..1) and a hold once it is covered
-  const spreadRef = useRef({ t: 0, hold: 0, last: 0 });
+  const spreadRef = useRef({ t: 0, hold: 0, last: 0, boil: 0 });
 
   useEffect(() => {
-    if (mode === "spread" && propsRef.current.mode !== "spread") spreadRef.current = { t: 0, hold: 0, last: 0 };
-    propsRef.current = { mode, intensity, interactive, theme, spreadDuration, spreadCurve, spreadLoop, spreadProgress };
-  }, [mode, intensity, interactive, theme, spreadDuration, spreadCurve, spreadLoop, spreadProgress]);
+    if (mode === "spread" && propsRef.current.mode !== "spread") spreadRef.current = { t: 0, hold: 0, last: 0, boil: 0 };
+    propsRef.current = { mode, intensity, interactive, theme, spreadDuration, spreadCurve, spreadLoop, spreadProgress, activity };
+  }, [mode, intensity, interactive, theme, spreadDuration, spreadCurve, spreadLoop, spreadProgress, activity]);
 
   const overlayVisible = label ?? true;
   const hasLine = (v: ReactNode) => v !== undefined && v !== null && v !== false && v !== "";
@@ -209,7 +216,8 @@ export function EvaHexField({
 
     // The battlefield: a dense neutral mesh and contamination that grows from a
     // seed. `reach` (0..1) only moves forward, so the front never falls back.
-    const drawSpread = (w: number, h: number, age: number, reach01: number, skin: (typeof FIELD_SKIN)[keyof typeof FIELD_SKIN]) => {
+    // `boil` is the flicker clock (default: 9 steps a second); `flick` of every 7 cells are dark at a time
+    const drawSpread = (w: number, h: number, boilAt: number, flick: number, reach01: number, skin: (typeof FIELD_SKIN)[keyof typeof FIELD_SKIN]) => {
       ctx.fillStyle = skin.spreadBg;
       ctx.fillRect(0, 0, w, h);
       const cols = Math.max(26, Math.min(64, Math.round(w / 10)));
@@ -255,7 +263,7 @@ export function EvaHexField({
             drawHexPath(x, y, r * 0.9);
             // cells flicker by their own hash so the body boils without the whole field blinking
             const k = hash2(col + 99, row + 7);
-            const boil = Math.floor(age * 9 + k * 5) % 7 === 0;
+            const boil = Math.floor(boilAt + k * 5) % 7 < flick;
             ctx.fillStyle = e > 0.22 && !boil ? skin.breach[0] : e > 0.08 ? skin.breach[1] : skin.breach[2];
             ctx.fill();
           }
@@ -323,7 +331,16 @@ export function EvaHexField({
           const curve = typeof p.spreadCurve === "function" ? p.spreadCurve : CURVES[p.spreadCurve] ?? CURVES.linear;
           reach = clamp01(curve(clock.t));
         }
-        drawSpread(w, h, t, reach, skin);
+        let boilAt = t * 9;
+        let flick = 1;
+        if (p.activity !== undefined) {
+          // a busy field boils fast and wide, an idle one holds still
+          const a = clamp01(p.activity);
+          if (!reducedMotion) clock.boil += dt * a * 18;
+          boilAt = clock.boil;
+          flick = a > 0 ? 1 + Math.round(a * 2) : 1;
+        }
+        drawSpread(w, h, boilAt, flick, reach, skin);
         markBloomCanvasDirty(canvas);
         return;
       }

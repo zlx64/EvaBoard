@@ -6,9 +6,11 @@ Nothing in the code is tied to one machine: every connection is an environment v
 
 The menu has three pages: **System resources**, **AI models** and **Containers** (with any other Caddy sites under it). On the AI page, a click on a llama-swap model (for example the llama.cpp router) opens it: a system map of all its models and which one is in memory. The design switch in the menu bar picks EVA-UI's Original, Modern or Mono style; the choice is kept in the browser.
 
-Storage is shown with EVA-UI's Hex Field: one field per `DISKS` path, where the share of cells taken is the share of space used, with free space, read/write rate, filesystem and device or ZFS dataset. At 90% it raises a caution plate.
+Storage is shown with EVA-UI's Hex Field: one field per `DISKS` path, where the share of cells taken is the share of space used, with free space, read/write rate, filesystem and device or ZFS dataset. At 90% it raises a caution plate. The field moves with the disk's traffic: an idle disk holds still, and the more it reads and writes (log scale, flat out from about 500 MiB/s) the faster and wider its cells flicker.
 
 Pages power on block by block, the way EVA-UI's charts do (stepped in Original, eased in Modern and Mono; off under the system's reduced-motion setting). A new red alarm takes over the screen for four seconds with EVA-UI's Alert Flash; Escape or a click closes it, and the same alarm is not shown again in that tab. The **Sound** switch turns on EVA-UI's synthesized sound cues (page change, style change, opening a model, alarms); it is off until switched on and kept in the browser.
+
+In Modern and Mono, EVA-UI's recommended post-processing layer draws film grain, a vignette and bloom over the page with WebGPU (Original keeps its CSS halation and never draws it). The **FX** switch, or the P key, turns it off and on; the choice is kept in the browser, and `?post=0` in the address starts with it off. In a browser without WebGPU the layer is skipped and the page looks as before. The sticky header is marked `data-bloom-occlude` so the glow of the page does not show through it.
 
 The UI is built from [EVA-UI](https://www.ff.bio/ui/evangelion) components (MIT, Soham Waychal), vendored into `src/components/evangelion/`.
 
@@ -98,9 +100,12 @@ evaboard:
 
 ## EVA-UI components
 
+The post-processing layer (`eva-post`) is in `post/`: its shaders are `.wgsl` files that Vite loads through `@vgpu/wgsl`'s plugin (`vite.config.ts`), and it runs on `vgpu`. Both are only needed to build; the Docker image ships the built files. `npm audit` flags a dependency of the `vgpu` command-line tools (`@modelcontextprotocol/server`); it is not part of the built page or the image.
+
 Copied from the EVA-UI registry (`https://www.ff.bio/r/eva-*.json`) unchanged, except:
 
 - `system-map.tsx`: the triad layout takes 1 to 6 slabs instead of exactly 3 (`triadSlots`: three keep the reference composition, more go in a top and a bottom row), a long slab name steps its font down before it is cut, and the centre plate widens to fit its name. The AI pages use it so every llama-swap model, and every preset of a router, is a decision-screen slab with its verdict plate (可決 in memory, 審議 loading or unloading).
+- `hex-field.tsx`: an `activity` prop (0 to 1) sets how fast and how wide the spread field's cells flicker; without it the field boils as upstream.
 - `fonts.ts`: upstream uses `next/font`; here the faces are self-hosted with `@fontsource` and the CSS variables are set in `styles/evangelion-fonts.css`.
 
 To add another component: `npx shadcn@latest add https://www.ff.bio/r/eva-<name>.json`, or copy its files from the registry JSON.
