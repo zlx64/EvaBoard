@@ -1,0 +1,38 @@
+{
+  "name": "evaboard",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n api,web \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:web": "vite",
+    "dev:api": "node --watch server/index.ts",
+    "build": "tsc -b && vite build",
+    "start": "node server/index.ts",
+    "typecheck": "tsc -b",
+    "demo": "node server/index.ts --demo",
+    "dev:demo": "concurrently -n api,web \"npm:demo\" \"npm:dev:web\""
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/league-gothic": "^5.3.1",
+    "@fontsource/share-tech-mono": "^5.3.1",
+    "@fontsource/shippori-mincho-b1": "^5.3.1",
+    "@ui-sdk/core": "0.1.0-beta.24",
+    "@ui-sdk/react": "0.1.0-beta.24",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  }
+}

@@ -1,0 +1,12 @@
+/* Font variables for the self-hosted faces (see ../fonts.ts). */
+.eva-fonts {
+  --eva-telop: "Barlow Condensed";
+  --eva-display: "League Gothic";
+  --eva-mono: "Share Tech Mono";
+  --eva-mincho: "Shippori Mincho B1";
+  --eva-serif: Georgia;
+  --eva-type: "Courier New";
+  --eva-wide: "Barlow Condensed";
+  --eva-geist: system-ui;
+  --eva-geist-mono: ui-monospace;
+}

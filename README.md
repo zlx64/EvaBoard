@@ -1,1 +1,97 @@
 # EvaBoard
+
+A monitoring dashboard for a self-hosted server in the style of an Evangelion command console. It shows host resources, every Docker container with its Caddy or LAN link, and which AI models llama-swap has available and loaded.
+
+Nothing in the code is tied to one machine: every connection is an environment variable, and a source that isn't configured is left off the page.
+
+The UI is built from [EVA-UI](https://www.ff.bio/ui/evangelion) components (MIT, Soham Waychal), vendored into `src/components/evangelion/`.
+
+## What it reads
+
+| Data | Source | Notes |
+| --- | --- | --- |
+| CPU, per-core load, memory, swap, load average, uptime | `/proc` | Run on the host network (or bare metal) to see host values. Memory "used" leaves out the ZFS ARC, which is shown on its own. |
+| Network rate | `/proc/net/dev` | The busiest physical interface, or `NET_IFACE`. |
+| Disk usage | `statfs` on the paths in `DISKS` | |
+| ZFS | `/proc/spl/kstat/zfs` | ARC size and pool state, when ZFS is loaded. |
+| Temperatures | `/sys/class/hwmon` | Chips whose driver or name is in `HWMON_SKIP` are never read (some GPUs wake from runtime suspend on any sysfs read). The driver is found with `readlink`, which does not touch the device. |
+| Containers, CPU and memory per container | Docker Engine API at `DOCKER_URL` | Only `GET /containers/json` and `GET /containers/{id}/stats`, so a read-only socket proxy (`CONTAINERS=1`, `POST=0`) is enough. |
+| AI models | llama-swap at `LLAMA_SWAP_URL`: `GET /v1/models` and `GET /running` | Neither loads a model. Aliases and TTL come from `llama-swap.yaml` when it is mounted. |
+| Links | Caddyfile at `CADDYFILE` | Each `reverse_proxy` upstream that is a container name becomes an `https://` link to the site; a site filtered by `remote_ip` (directly or through an imported snippet) is marked LAN-only. A container named `<prefix><name>` (prefixes in `LINK_PROXY_PREFIXES`) also links `<name>`. Containers with a port published on all interfaces get `http://LAN_HOST:port`. `links.json` adds more. |
+
+Host samples are taken every 5 s and the last hour is kept in memory for the charts. Containers are polled every 10 s.
+
+## Run it
+
+```sh
+npm install
+npm run dev:demo   # sample data, UI on http://localhost:5173
+npm run dev        # real data from this machine (set the variables below)
+npm run build && npm start   # production build served on :7660
+```
+
+`npm run demo` serves the built UI with sample data on :7660.
+
+## Settings
+
+All environment variables, defaults in `server/config.ts`:
+
+| Variable | Default | |
+| --- | --- | --- |
+| `EVABOARD_HOST` / `EVABOARD_PORT` | `0.0.0.0` / `7660` | Bind address. Behind a reverse proxy, bind to an address only the proxy reaches. |
+| `DOCKER_URL` | `http://127.0.0.1:2375` | Docker Engine API over HTTP. Empty hides the containers panel. |
+| `LLAMA_SWAP_URL` | unset | llama-swap as the server reaches it. Unset hides the AI panel. |
+| `LLAMA_SWAP_PUBLIC_URL` | unset | llama-swap as a browser reaches it, for links. |
+| `LLAMA_SWAP_UI_MODELS` | unset | Models that serve a web UI under `/upstream/<model>/`, comma separated. |
+| `LLAMA_SWAP_CONFIG` | `/config/llama-swap.yaml` | Optional. |
+| `CADDYFILE` | `/config/Caddyfile` | Optional. |
+| `LINKS_FILE` | `/config/links.json` | Optional, see `config/links.example.json`. |
+| `LINK_PROXY_PREFIXES` | `anubis-` | |
+| `LAN_HOST` | unset | Host for published-port links. Unset: the host name the dashboard was opened with. |
+| `LAN_PORTS_IGNORE` | `80,443,6881,22000,21027` | Published ports that are not web UIs. |
+| `DISKS` | `root=/` | `label=path` pairs, comma separated. |
+| `HWMON_SKIP` | unset | hwmon drivers or chip names to never read, e.g. `amdgpu`. |
+| `NET_IFACE` | busiest physical interface | |
+| `SAMPLE_MS`, `HISTORY_LENGTH`, `DOCKER_MS`, `AI_MS` | `5000`, `720`, `10000`, `10000` | |
+| `EVABOARD_DEMO` | unset | `1` serves sample data. |
+
+## Deploy
+
+`.github/workflows/docker.yml` type-checks and builds the app, then builds a multi-arch image (`linux/amd64`, `linux/arm64`) and publishes it to GitHub Container Registry:
+
+| Trigger | Tags pushed |
+|---|---|
+| push to `main` | `latest`, `main`, `sha-<short>` |
+| tag `v1.2.3` | `1.2.3`, `1.2`, `1`, `latest` |
+| pull request | none (build only) |
+
+It uses the built-in `GITHUB_TOKEN`, so no secrets are needed. After the first run, the package is private by default: make it public under the repository's **Packages → Package settings**, or log the server in with `docker login ghcr.io` using a token with `read:packages`.
+
+An example compose service (host network, so `/proc/net` and `127.0.0.1` services are the host's):
+
+```yaml
+evaboard:
+  image: ghcr.io/<owner>/evaboard:latest
+  network_mode: host
+  restart: unless-stopped
+  environment:
+    - EVABOARD_HOST=127.0.0.1            # or a bridge IP your reverse proxy can reach
+    - DOCKER_URL=http://127.0.0.1:2375   # a read-only socket proxy
+    - LLAMA_SWAP_URL=http://127.0.0.1:8080
+    - LLAMA_SWAP_PUBLIC_URL=https://ai.example.com
+    - DISKS=root=/hostfs/root,data=/hostfs/data
+  volumes:
+    - /etc/hostname:/hostfs/root:ro      # any file on the root filesystem, for statfs
+    - /data:/hostfs/data:ro
+    - ./Caddyfile:/config/Caddyfile:ro
+    - ./llama-swap.yaml:/config/llama-swap.yaml:ro
+```
+
+## EVA-UI components
+
+Copied from the EVA-UI registry (`https://www.ff.bio/r/eva-*.json`) unchanged, except:
+
+- `fonts.ts`: upstream uses `next/font`; here the faces are self-hosted with `@fontsource` and the CSS variables are set in `styles/evangelion-fonts.css`.
+- `styles/index.ts`: only the Original theme is shipped, so `evangelion-themes.css` (Modern and Mono) is not imported. Add it from the registry to use `theme="modern"` or `"mono"`.
+
+To add another component: `npx shadcn@latest add https://www.ff.bio/r/eva-<name>.json`, or copy its files from the registry JSON.

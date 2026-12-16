@@ -1,0 +1,148 @@
+import { useEffect, useMemo, useState } from "react";
+import { EvaAlertFlash } from "./components/evangelion/alert-flash";
+import { EvaShell } from "./components/evangelion/shell";
+import { EvaStatTile, type EvaStatTone } from "./components/evangelion/sync/stat-tile";
+import type { EvaStatusTone } from "./components/evangelion/sync/status-plate";
+import { duration, pct, rate } from "./format";
+import { AiPanel } from "./panels/AiPanel";
+import { ContainersPanel, containerTone } from "./panels/ContainersPanel";
+import { Header } from "./panels/Header";
+import { Panel } from "./panels/Panel";
+import { SystemPanel } from "./panels/SystemPanel";
+import type { Summary } from "./types";
+import { useSummary } from "./useSummary";
+
+interface Issue {
+  level: "warn" | "alert";
+  text: string;
+}
+
+function findIssues(d: Summary): Issue[] {
+  const out: Issue[] = [];
+  for (const c of d.docker.containers) {
+    const t = containerTone(c);
+    if (t === "alert") out.push({ level: "alert", text: `${c.name}: ${c.health === "unhealthy" ? "unhealthy" : c.state}` });
+  }
+  for (const disk of d.host.disks) {
+    const p = (disk.used / disk.total) * 100;
+    if (p >= 90) out.push({ level: p >= 95 ? "alert" : "warn", text: `disk ${disk.label} at ${p.toFixed(0)}%` });
+  }
+  for (const pool of d.host.zfs?.pools ?? []) {
+    if (pool.state !== "ONLINE") out.push({ level: "alert", text: `zfs ${pool.name} ${pool.state}` });
+  }
+  const memP = (d.host.memory.used / d.host.memory.total) * 100;
+  if (memP >= 90) out.push({ level: "warn", text: `memory at ${memP.toFixed(0)}%` });
+  for (const t of d.host.temps) if (t.celsius >= 85) out.push({ level: "warn", text: `${t.chip} ${t.label} ${t.celsius.toFixed(0)}°C` });
+  if (d.docker.error) out.push({ level: "alert", text: "docker API unreachable" });
+  return out;
+}
+
+const toneOf = (v: number, warn: number, alert: number): EvaStatTone => (v >= alert ? "alert" : v >= warn ? "warn" : "default");
+
+export function App() {
+  const { data, error } = useSummary(5000);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const issues = useMemo(() => (data ? findIssues(data) : []), [data]);
+  const stale = !!error || (data ? now - data.time > 20_000 : false);
+  const tone: EvaStatusTone = !data ? "neutral" : stale || issues.some((i) => i.level === "alert") ? "alert" : issues.length ? "warn" : "ok";
+
+  return (
+    <EvaShell theme="original" className="eb-shell">
+      <Header data={data} tone={tone} stale={stale} now={now} />
+      {!data ? (
+        <main className="eb-main">
+          <div className="eb-boot">
+            <span className="eb-boot-jp">接続中</span>
+            <span>{error ? `CONNECTION FAILED · ${error}` : "ESTABLISHING LINK"}</span>
+          </div>
+        </main>
+      ) : (
+        <main className="eb-main">
+          {issues.length || stale ? (
+            <div className="eb-alarm" role="alert">
+              <div className="eb-alarm-flash">
+                <EvaAlertFlash
+                  contained
+                  variant={tone === "alert" ? "danger" : "alert"}
+                  word={tone === "alert" ? "WARNING" : "CAUTION"}
+                  jp={tone === "alert" ? "警告" : "注意"}
+                  align="center"
+                  rate={1}
+                />
+              </div>
+              <ul className="eb-alarm-list">
+                {stale ? <li data-level="alert">dashboard API not answering{error ? `: ${error}` : ""}</li> : null}
+                {issues.map((i) => (
+                  <li key={i.text} data-level={i.level}>
+                    {i.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <div className="eb-tiles" style={{ ["--tiles" as string]: 5 + Number(data.docker.enabled) + Number(data.ai.enabled) }}>
+            <EvaStatTile label="CPU" labelJp="演算" value={pct(data.host.cpu.percent, 0).replace("%", "")} unit="%" caption={`load ${data.host.load.map((l) => l.toFixed(2)).join(" ")}`} tone={toneOf(data.host.cpu.percent, 75, 90)} />
+            <EvaStatTile
+              label="MEMORY"
+              labelJp="記憶"
+              value={((data.host.memory.used / data.host.memory.total) * 100).toFixed(0)}
+              unit="%"
+              caption={`${(data.host.memory.used / 1024 ** 3).toFixed(1)} of ${(data.host.memory.total / 1024 ** 3).toFixed(0)} GiB`}
+              tone={toneOf((data.host.memory.used / data.host.memory.total) * 100, 80, 90)}
+            />
+            <EvaStatTile label="NET IN" labelJp="受信" value={rate(data.host.network.rx)[0]} unit={rate(data.host.network.rx)[1]} caption={data.host.network.iface || "—"} />
+            <EvaStatTile label="NET OUT" labelJp="送信" value={rate(data.host.network.tx)[0]} unit={rate(data.host.network.tx)[1]} caption={data.host.network.iface || "—"} />
+            {data.docker.enabled ? <EvaStatTile
+              label="CONTAINERS"
+              labelJp="稼働"
+              value={data.docker.containers.filter((c) => c.state === "running").length}
+              unit={`/${data.docker.containers.length}`}
+              caption={`${data.docker.containers.filter((c) => containerTone(c) === "alert").length} need attention`}
+              tone={data.docker.containers.some((c) => containerTone(c) === "alert") ? "alert" : "ok"}
+            /> : null}
+            {data.ai.enabled ? <EvaStatTile
+              label="AI"
+              labelJp="人工知能"
+              value={data.ai.models.filter((m) => !m.aliasOf && m.state).length}
+              unit="loaded"
+              caption={`${data.ai.models.filter((m) => !m.aliasOf).length} upstreams · ${data.ai.models.length} ids`}
+              tone={data.ai.error ? "alert" : "default"}
+            /> : null}
+            <EvaStatTile label="UPTIME" labelJp="稼働時間" value={duration(data.host.uptime)} caption={data.host.hostname} />
+          </div>
+
+          <div className="eb-grid" data-single={data.ai.enabled ? undefined : ""}>
+            <SystemPanel host={data.host} />
+            {data.ai.enabled ? <AiPanel ai={data.ai} /> : null}
+          </div>
+
+          {data.docker.enabled ? <ContainersPanel docker={data.docker} /> : null}
+
+          {data.otherSites.length ? (
+            <Panel code="04" title="Other services" jp="外部" className="eb-other">
+              <div className="eb-links">
+                {data.otherSites.map((s) => (
+                  <a key={s.host} className="eb-link" data-kind="caddy" href={s.url} target="_blank" rel="noreferrer" title={`→ ${s.upstream}`}>
+                    {s.host}
+                  </a>
+                ))}
+              </div>
+            </Panel>
+          ) : null}
+
+          <footer className="eb-foot">
+            <span>EVABOARD</span>
+            <span>UPDATED {new Date(data.time).toLocaleTimeString([], { hour12: false })}</span>
+            <span>UI: EVA-UI (MIT)</span>
+          </footer>
+        </main>
+      )}
+    </EvaShell>
+  );
+}

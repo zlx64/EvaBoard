@@ -1,0 +1,4 @@
+{
+  "home-assistant": "http://homeassistant.local:8123",
+  "syncthing": ["https://sync.home.arpa", "http://nas.local:8384"]
+}
