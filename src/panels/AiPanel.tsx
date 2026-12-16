@@ -1,5 +1,13 @@
 import { useMemo } from "react";
-import { EvaSystemMap, type EvaSystemMapData, type SystemMapNode, type SystemMapStatus } from "../components/evangelion/system-map";
+import { EvaProgress } from "../components/evangelion/progress";
+import { playSfx } from "../components/evangelion/sfx";
+import {
+  EvaSystemMap,
+  type EvaSystemMapData,
+  type SystemMapNode,
+  type SystemMapStatus,
+  type SystemMapVerdict,
+} from "../components/evangelion/system-map";
 import { EvaStatusPlate } from "../components/evangelion/sync/status-plate";
 import type { AiModel, Summary } from "../types";
 import { Panel } from "./Panel";
@@ -15,17 +23,20 @@ const upstreamStatus = (m: AiModel): SystemMapStatus => (m.state === "ready" ? "
 const presetStatus = (m: AiModel): SystemMapStatus => (m.memory === "loaded" ? "ok" : m.memory ? "warn" : "idle");
 const presetLabel = (m: AiModel) => (m.memory ? m.memory.toUpperCase() : "UNLOADED");
 
-/**
- * Slab labels hold about 12 characters before EVA-UI cuts them with an ellipsis, so a longer
- * id is cut at its last "-" that fits (QWEN4-35B-A3B -> QWEN4-35B). The full id is in the
- * slab's file block and in the table.
- */
-function slabLabel(id: string) {
+/** Label and code for a slab: the id cut at its last "-" once it is long (QWEN-IMAGE·TURBO). */
+function slabName(id: string): { label: string; code?: string } {
   const up = id.toUpperCase();
-  if (up.length <= 12) return up;
-  const cut = up.lastIndexOf("-", 12);
-  return cut >= 4 ? up.slice(0, cut) : up;
+  if (up.length <= 12) return { label: up };
+  const cut = up.lastIndexOf("-");
+  return cut >= 4 ? { label: up.slice(0, cut), code: up.slice(cut + 1) } : { label: up };
 }
+
+/** The triad's verdict plate: 可決 when in memory, 審議 on its way in or out, none when idle. */
+const verdictOf = (status: SystemMapStatus): SystemMapVerdict | undefined =>
+  status === "ok" ? "approve" : status === "warn" ? "pending" : undefined;
+
+/** Triad slabs (the EVA-UI decision screen) for up to six units, small cluster slabs past that. */
+const mapLayout = (count: number) => (count >= 1 && count <= 6 ? ("triad" as const) : ("auto" as const));
 
 const minutes = (ttl: number | null) => (ttl ? `${Math.round(ttl / 60)} MIN` : "NONE");
 
@@ -37,7 +48,12 @@ function aiTone(ai: Ai) {
 /** The AI models page: the overview, or one upstream opened from it. */
 export function AiPage({ ai, open, onOpen }: { ai: Ai; open: string | null; onOpen: (id: string | null) => void }) {
   const upstream = open ? ai.models.find((m) => m.id === open && !m.aliasOf) : undefined;
-  return upstream ? <AiDetail ai={ai} model={upstream} onBack={() => onOpen(null)} /> : <AiOverview ai={ai} onOpen={onOpen} />;
+  // opening an upstream confirms, going back cuts (EVA-UI sound cues, when sound is on)
+  const go = (id: string | null) => {
+    playSfx(id ? "confirm" : "cut");
+    onOpen(id);
+  };
+  return upstream ? <AiDetail ai={ai} model={upstream} onBack={() => go(null)} /> : <AiOverview ai={ai} onOpen={go} />;
 }
 
 /* ---- overview ------------------------------------------------------------ */
@@ -52,12 +68,18 @@ function AiOverview({ ai, onOpen }: { ai: Ai; onOpen: (id: string) => void }) {
       { id: "__swap", label: "LLAMA-SWAP", kind: "proxy", status: ai.error ? "fail" : "ok", meta: [`UPSTREAMS : ${upstreams.length}`] },
       ...upstreams.map((m) => {
         const inside = m.router ? aliases(m.id).find((a) => a.memory) : undefined;
+        const status = upstreamStatus(m);
         return {
           id: m.id,
-          label: slabLabel(m.id),
+          ...slabName(m.id),
           kind: m.router ? "llama.cpp router" : "upstream",
-          status: upstreamStatus(m),
-          value: inside ? inside.id : stateLabel(m.state),
+          status,
+          verdict: verdictOf(status),
+          value: inside
+            ? `${inside.id.toUpperCase()} ${inside.memory === "loaded" ? "IN MEMORY" : presetLabel(inside)}`
+            : m.router && m.state
+              ? `ROUTER · ${stateLabel(m.state)}`
+              : stateLabel(m.state),
           meta: [`ID : ${m.id}`, `PRESETS : ${aliases(m.id).length}`, `UNLOAD : ${minutes(m.ttl)}`],
         };
       }),
@@ -65,8 +87,8 @@ function AiOverview({ ai, onOpen }: { ai: Ai; onOpen: (id: string) => void }) {
     return {
       nodes,
       center: "__swap",
-      layout: upstreams.length === 3 ? "ring" : "auto",
-      links: upstreams.map((m) => ({ from: "__swap", to: m.id, status: m.state ? undefined : ("offline" as const) })),
+      layout: mapLayout(upstreams.length),
+      links: upstreams.map((m) => ({ from: "__swap", to: m.id, weight: 3 as const, status: m.state ? undefined : ("offline" as const) })),
       plate: {
         code: "AI-01",
         lines: [`LOADED : ${loaded.length ? loaded.map((m) => m.id.toUpperCase()).join(", ") : "NONE"}`, `MODEL IDS : ${ai.models.length}`, "SELECT A UNIT TO OPEN IT"],
@@ -154,6 +176,14 @@ function AiDetail({ ai, model, onBack }: { ai: Ai; model: AiModel; onBack: () =>
   const presets = ai.models.filter((m) => m.aliasOf === model.id);
   const inside = presets.filter((p) => p.memory);
   const knowsMemory = model.router;
+  // something on its way into or out of memory: the EVA-UI sweep runs until it settles
+  const shifting = inside.find((p) => p.memory !== "loaded");
+  const moving =
+    model.state && model.state !== "ready"
+      ? `${model.id.toUpperCase()} ${model.state.toUpperCase()}`
+      : shifting
+        ? `${shifting.id.toUpperCase()} ${shifting.memory === "stopping" ? "UNLOADING" : "LOADING INTO MEMORY"}`
+        : null;
 
   const map = useMemo<EvaSystemMapData>(() => {
     const centre: SystemMapNode = {
@@ -163,15 +193,19 @@ function AiDetail({ ai, model, onBack }: { ai: Ai; model: AiModel; onBack: () =>
       status: upstreamStatus(model),
       meta: [`STATE : ${stateLabel(model.state)}`, `UNLOAD : ${minutes(model.ttl)}`],
     };
-    const nodes: SystemMapNode[] = presets.map((p) => ({
-      id: p.id,
-      label: slabLabel(p.id),
-      kind: knowsMemory ? "preset" : "alias",
+    const nodes: SystemMapNode[] = presets.map((p) => {
       // an alias of a plain upstream is the same process: it is in memory when the upstream is
-      status: knowsMemory ? presetStatus(p) : upstreamStatus(model),
-      value: knowsMemory ? presetLabel(p) : stateLabel(model.state),
-      meta: [`ID : ${p.id}`, knowsMemory ? `IN MEMORY : ${p.memory ? "YES" : "NO"}` : `ALIAS OF : ${model.id.toUpperCase()}`],
-    }));
+      const status = knowsMemory ? presetStatus(p) : upstreamStatus(model);
+      return {
+        id: p.id,
+        ...slabName(p.id),
+        kind: knowsMemory ? "preset" : "alias",
+        status,
+        verdict: verdictOf(status),
+        value: knowsMemory ? (p.memory === "loaded" ? "IN MEMORY" : presetLabel(p)) : stateLabel(model.state),
+        meta: [`ID : ${p.id}`, knowsMemory ? `IN MEMORY : ${p.memory ? "YES" : "NO"}` : `ALIAS OF : ${model.id.toUpperCase()}`],
+      };
+    });
     const lines = [
       `STATE : ${stateLabel(model.state)}`,
       knowsMemory ? `IN MEMORY : ${inside.length ? inside.map((p) => `${p.id.toUpperCase()} (${presetLabel(p)})`).join(", ") : "NONE"}` : `ALIASES : ${presets.length}`,
@@ -186,10 +220,11 @@ function AiDetail({ ai, model, onBack }: { ai: Ai; model: AiModel; onBack: () =>
     return {
       nodes: [centre, ...nodes],
       center: model.id,
-      layout: presets.length === 3 ? "ring" : "auto",
+      layout: mapLayout(presets.length),
       links: presets.map((p) => ({
         from: model.id,
         to: p.id,
+        weight: 3 as const,
         status: (knowsMemory ? p.memory : model.state) ? undefined : ("offline" as const),
       })),
       plate: {
@@ -224,6 +259,7 @@ function AiDetail({ ai, model, onBack }: { ai: Ai; model: AiModel; onBack: () =>
         </p>
       ) : null}
       <EvaSystemMap {...map} className="eb-ai-map" aria-label={`${model.id} and its models`} />
+      {moving ? <EvaProgress indeterminate tone="amber" label={moving} className="eb-ai-moving" box /> : null}
 
       {presets.length ? (
         <div className="eu-table-wrap eb-detail-table">

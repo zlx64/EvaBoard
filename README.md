@@ -6,6 +6,10 @@ Nothing in the code is tied to one machine: every connection is an environment v
 
 The menu has three pages: **System resources**, **AI models** and **Containers** (with any other Caddy sites under it). On the AI page, a click on a llama-swap model (for example the llama.cpp router) opens it: a system map of all its models and which one is in memory. The design switch in the menu bar picks EVA-UI's Original, Modern or Mono style; the choice is kept in the browser.
 
+Storage is shown with EVA-UI's Hex Field: one field per `DISKS` path, where the share of cells taken is the share of space used, with free space, read/write rate, filesystem and device or ZFS dataset. At 90% it raises a caution plate.
+
+Pages power on block by block, the way EVA-UI's charts do (stepped in Original, eased in Modern and Mono; off under the system's reduced-motion setting). A new red alarm takes over the screen for four seconds with EVA-UI's Alert Flash; Escape or a click closes it, and the same alarm is not shown again in that tab. The **Sound** switch turns on EVA-UI's synthesized sound cues (page change, style change, opening a model, alarms); it is off until switched on and kept in the browser.
+
 The UI is built from [EVA-UI](https://www.ff.bio/ui/evangelion) components (MIT, Soham Waychal), vendored into `src/components/evangelion/`.
 
 ## What it reads
@@ -15,6 +19,7 @@ The UI is built from [EVA-UI](https://www.ff.bio/ui/evangelion) components (MIT,
 | CPU, per-core load, memory, swap, load average, uptime | `/proc` | Run on the host network (or bare metal) to see host values. Memory "used" leaves out the ZFS ARC, which is shown on its own. |
 | Network rate | `/proc/net/dev` | The busiest physical interface, or `NET_IFACE`. |
 | Disk usage | `statfs` on the paths in `DISKS` | |
+| Filesystem, device and disk I/O | `/proc/self/mountinfo`, `/proc/diskstats`, and for ZFS `/proc/spl/kstat/zfs/<pool>/objset-*` | The mount each `DISKS` path lives on gives its filesystem and device; the device's (or ZFS dataset's) byte counters give read/write per second. Filesystems with neither (btrfs, overlay) show no rate. |
 | ZFS | `/proc/spl/kstat/zfs` | ARC size and pool state, when ZFS is loaded. |
 | Temperatures | `/sys/class/hwmon` | Chips whose driver or name is in `HWMON_SKIP` are never read (some GPUs wake from runtime suspend on any sysfs read). The driver is found with `readlink`, which does not touch the device. |
 | Containers, CPU and memory per container | Docker Engine API at `DOCKER_URL` | Only `GET /containers/json` and `GET /containers/{id}/stats`, so a read-only socket proxy (`CONTAINERS=1`, `POST=0`) is enough. |
@@ -95,7 +100,7 @@ evaboard:
 
 Copied from the EVA-UI registry (`https://www.ff.bio/r/eva-*.json`) unchanged, except:
 
+- `system-map.tsx`: the triad layout takes 1 to 6 slabs instead of exactly 3 (`triadSlots`: three keep the reference composition, more go in a top and a bottom row), a long slab name steps its font down before it is cut, and the centre plate widens to fit its name. The AI pages use it so every llama-swap model, and every preset of a router, is a decision-screen slab with its verdict plate (可決 in memory, 審議 loading or unloading).
 - `fonts.ts`: upstream uses `next/font`; here the faces are self-hosted with `@fontsource` and the CSS variables are set in `styles/evangelion-fonts.css`.
-- `styles/index.ts`: only the Original theme is shipped, so `evangelion-themes.css` (Modern and Mono) is not imported. Add it from the registry to use `theme="modern"` or `"mono"`.
 
 To add another component: `npx shadcn@latest add https://www.ff.bio/r/eva-<name>.json`, or copy its files from the registry JSON.

@@ -18,6 +18,12 @@ export interface DiskUsage {
   total: number;
   used: number;
   free: number;
+  /** from mountinfo: "ext4" and "/dev/nvme0n1p2", or "zfs" and "tank/data"; null if not found */
+  fsType: string | null;
+  source: string | null;
+  /** bytes per second over the last sample; null when the filesystem has no counters to read */
+  read: number | null;
+  write: number | null;
 }
 
 export interface TempReading {
@@ -114,7 +120,95 @@ async function readCpuInfo(): Promise<CpuInfo> {
   return { model, threads, cores: coreIds.size || threads };
 }
 
-async function readDisks(): Promise<DiskUsage[]> {
+interface Mount {
+  point: string;
+  dev: string; // "major:minor"
+  fsType: string;
+  source: string;
+}
+
+// mountinfo escapes space, tab, newline and backslash as \ooo
+const unescapeMount = (s: string) => s.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)));
+
+function parseMountinfo(text: string): Mount[] {
+  const out: Mount[] = [];
+  for (const line of text.split("\n")) {
+    const [pre, post] = line.split(" - ");
+    if (!post) continue;
+    const f = pre.split(" ");
+    const [fsType, source] = post.split(" ");
+    out.push({ point: unescapeMount(f[4] ?? ""), dev: f[2] ?? "", fsType, source: unescapeMount(source ?? "") });
+  }
+  return out;
+}
+
+/** The mount a path lives on: the longest mount point that contains it. */
+function mountOf(mounts: Mount[], p: string): Mount | null {
+  let best: Mount | null = null;
+  for (const m of mounts) {
+    const inside = m.point === "/" || p === m.point || p.startsWith(`${m.point}/`);
+    if (inside && (!best || m.point.length > best.point.length)) best = m;
+  }
+  return best;
+}
+
+/** Cumulative bytes read and written, by block device ("major:minor"), from /proc/diskstats. */
+function parseDiskstats(text: string): Map<string, { read: number; write: number }> {
+  const out = new Map<string, { read: number; write: number }>();
+  for (const line of text.split("\n")) {
+    const v = line.trim().split(/\s+/);
+    if (v.length < 10) continue;
+    // sectors are always 512 bytes here, whatever the device's own sector size
+    out.set(`${v[0]}:${v[1]}`, { read: Number(v[5]) * 512, write: Number(v[9]) * 512 });
+  }
+  return out;
+}
+
+/** ZFS keeps per-dataset counters in /proc/spl/kstat/zfs/<pool>/objset-*; the file for each dataset is remembered. */
+const objsetFiles = new Map<string, string>();
+// datasets with no objset file are looked for again only after a minute (a pool can hold hundreds)
+const objsetMissing = new Map<string, number>();
+
+async function zfsDatasetIo(dataset: string): Promise<{ read: number; write: number } | null> {
+  const parse = (text: string | null) => {
+    if (!text || /^dataset_name\s+\d+\s+(.+)$/m.exec(text)?.[1] !== dataset) return null;
+    const get = (k: string) => Number(new RegExp(`^${k}\\s+\\d+\\s+(\\d+)`, "m").exec(text)?.[1] ?? NaN);
+    const read = get("nread");
+    const write = get("nwritten");
+    return Number.isFinite(read) && Number.isFinite(write) ? { read, write } : null;
+  };
+  const known = objsetFiles.get(dataset);
+  if (known) {
+    const hit = parse(await readText(known));
+    if (hit) return hit;
+    objsetFiles.delete(dataset);
+  }
+  if (Date.now() - (objsetMissing.get(dataset) ?? 0) < 60_000) return null;
+  const dir = `/proc/spl/kstat/zfs/${dataset.split("/")[0]}`;
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    objsetMissing.set(dataset, Date.now());
+    return null;
+  }
+  for (const n of names.filter((n) => n.startsWith("objset-"))) {
+    const file = `${dir}/${n}`;
+    const hit = parse(await readText(file));
+    if (hit) {
+      objsetFiles.set(dataset, file);
+      objsetMissing.delete(dataset);
+      return hit;
+    }
+  }
+  objsetMissing.set(dataset, Date.now());
+  return null;
+}
+
+type DiskIo = { read: number | null; write: number | null };
+
+async function readDisks(io: Map<string, DiskIo>): Promise<DiskUsage[]> {
+  const mounts = parseMountinfo((await readText("/proc/self/mountinfo")) ?? "");
   const out: DiskUsage[] = [];
   for (const d of config.disks) {
     try {
@@ -122,7 +216,9 @@ async function readDisks(): Promise<DiskUsage[]> {
       const total = s.blocks * s.bsize;
       const free = s.bavail * s.bsize;
       const used = total - s.bfree * s.bsize;
-      out.push({ label: d.label, path: d.path, total, used, free });
+      const m = mountOf(mounts, d.path);
+      const rw = io.get(d.path) ?? { read: null, write: null };
+      out.push({ label: d.label, path: d.path, total, used, free, fsType: m?.fsType ?? null, source: m?.source ?? null, ...rw });
     } catch {
       // path not mounted in this environment: leave it out
     }
@@ -202,6 +298,9 @@ export class HostMonitor {
   private cpuInfo: CpuInfo | null = null;
   private last = { cpu: 0, perCore: [] as number[], rx: 0, tx: 0, iface: "" };
   private timer: NodeJS.Timeout | null = null;
+  // disk I/O: the last cumulative counters per DISKS path, and the rates worked out from them
+  private prevIo = new Map<string, { t: number; read: number; write: number }>();
+  private diskIo = new Map<string, DiskIo>();
 
   start() {
     void this.sample();
@@ -258,9 +357,33 @@ export class HostMonitor {
       const m = parseMeminfo(meminfo);
       mem = m.MemTotal ? (usedMemory(m, arcSize(arc)) / m.MemTotal) * 100 : 0;
     }
+    await this.sampleDiskIo(t);
     if (this.prevCpu.length) {
       this.history.push({ t, cpu: this.last.cpu, mem, rx: this.last.rx, tx: this.last.tx });
       if (this.history.length > config.historyLength) this.history.shift();
+    }
+  }
+
+  /** Bytes per second read and written on each DISKS path: block devices from /proc/diskstats,
+   *  ZFS datasets from their objset kstats. Filesystems with neither (btrfs, overlay) get null. */
+  private async sampleDiskIo(t: number) {
+    const [mountinfo, diskstats] = await Promise.all([readText("/proc/self/mountinfo"), readText("/proc/diskstats")]);
+    const mounts = parseMountinfo(mountinfo ?? "");
+    const devs = parseDiskstats(diskstats ?? "");
+    for (const d of config.disks) {
+      const m = mountOf(mounts, d.path);
+      const cur = !m ? null : m.fsType === "zfs" ? await zfsDatasetIo(m.source) : (devs.get(m.dev) ?? null);
+      const prev = this.prevIo.get(d.path);
+      if (!cur) {
+        this.prevIo.delete(d.path);
+        this.diskIo.set(d.path, { read: null, write: null });
+        continue;
+      }
+      if (prev && t > prev.t) {
+        const dt = (t - prev.t) / 1000;
+        this.diskIo.set(d.path, { read: Math.max(0, (cur.read - prev.read) / dt), write: Math.max(0, (cur.write - prev.write) / dt) });
+      }
+      this.prevIo.set(d.path, { t, ...cur });
     }
   }
 
@@ -270,7 +393,7 @@ export class HostMonitor {
       readText("/proc/meminfo"),
       readText("/proc/uptime"),
       readText("/proc/loadavg"),
-      readDisks(),
+      readDisks(this.diskIo),
       readTemps(),
       readZfs(),
     ]);

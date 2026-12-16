@@ -1,3 +1,4 @@
+import { playSfx } from "../components/evangelion/sfx";
 import { EVA_THEMES, type EvaTheme } from "../components/evangelion/theme";
 import type { Page } from "../useRoute";
 
@@ -7,7 +8,7 @@ const ITEMS: { page: Page; label: string; jp: string }[] = [
   { page: "containers", label: "Containers", jp: "稼働" },
 ];
 
-/** The page menu (EVA-UI tabs) and the design switch (EVA-UI segmented control). */
+/** The page menu (EVA-UI tabs), the design switch (EVA-UI segmented control) and the sound switch. */
 export function Nav({
   page,
   onPage,
@@ -15,6 +16,8 @@ export function Nav({
   onTheme,
   show,
   badges,
+  sound,
+  onSound,
 }: {
   page: Page;
   onPage: (p: Page) => void;
@@ -23,6 +26,8 @@ export function Nav({
   /** pages whose source is configured; the others are left out of the menu */
   show: Record<Page, boolean>;
   badges: Partial<Record<Page, { text: string; alert?: boolean }>>;
+  sound: boolean;
+  onSound: (on: boolean) => void;
 }) {
   return (
     <nav className="eb-nav" aria-label="Pages">
@@ -37,7 +42,10 @@ export function Nav({
               className="eu-tab eb-tab"
               aria-selected={page === i.page}
               data-selected={page === i.page ? "" : undefined}
-              onClick={() => onPage(i.page)}
+              onClick={() => {
+                if (page !== i.page) playSfx("select");
+                onPage(i.page);
+              }}
             >
               <span className="eb-tab-jp" aria-hidden>
                 {i.jp}
@@ -61,11 +69,26 @@ export function Nav({
             className="eu-seg-item"
             aria-checked={theme === t.id}
             data-selected={theme === t.id ? "" : undefined}
-            onClick={() => onTheme(t.id)}
+            onClick={() => {
+              if (theme !== t.id) playSfx("click");
+              onTheme(t.id);
+            }}
           >
             {t.label}
           </button>
         ))}
+      </div>
+      <div className="eu-seg eb-sound" role="group" aria-label="Sound">
+        <button
+          type="button"
+          className="eu-seg-item"
+          aria-pressed={sound}
+          data-selected={sound ? "" : undefined}
+          title={sound ? "Sound cues on" : "Sound cues off"}
+          onClick={() => onSound(!sound)}
+        >
+          <span aria-hidden>{sound ? "♪" : "×"}</span> Sound
+        </button>
       </div>
     </nav>
   );

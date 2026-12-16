@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EvaAlertFlash } from "./components/evangelion/alert-flash";
+import { playSfx } from "./components/evangelion/sfx";
 import { EvaShell } from "./components/evangelion/shell";
 import { EvaStatTile, type EvaStatTone } from "./components/evangelion/sync/stat-tile";
 import type { EvaStatusTone } from "./components/evangelion/sync/status-plate";
@@ -9,9 +10,11 @@ import { ContainersPanel, containerTone } from "./panels/ContainersPanel";
 import { Header } from "./panels/Header";
 import { Nav } from "./panels/Nav";
 import { Panel } from "./panels/Panel";
+import { StoragePanel } from "./panels/StoragePanel";
 import { SystemPanel } from "./panels/SystemPanel";
 import type { Summary } from "./types";
 import { useRoute, type Page } from "./useRoute";
+import { useSound } from "./useSound";
 import { useSummary } from "./useSummary";
 import { useTheme } from "./useTheme";
 
@@ -40,12 +43,64 @@ function findIssues(d: Summary): Issue[] {
   return out;
 }
 
+const SEEN_KEY = "evaboard.alarms-seen";
+
+/**
+ * A red alarm this browser tab has not shown yet takes over the screen for a few seconds
+ * (EVA-UI Alert Flash; Escape or a click closes it) with the alert cue. Shown ones are kept for the tab's
+ * session, so a reload does not repeat them; one that clears and comes back is new again.
+ */
+function useTakeover(issues: Issue[] | null) {
+  const seen = useRef<Set<string> | null>(null);
+  const [takeover, setTakeover] = useState<string | null>(null);
+  // null until the first summary arrives, so an empty start does not wipe what this tab has seen
+  const key =
+    issues
+      ?.filter((i) => i.level === "alert")
+      .map((i) => i.text)
+      .join("\n") ?? null;
+  useEffect(() => {
+    if (key === null) return;
+    if (!seen.current) {
+      try {
+        seen.current = new Set(JSON.parse(window.sessionStorage.getItem(SEEN_KEY) ?? "[]") as string[]);
+      } catch {
+        seen.current = new Set();
+      }
+    }
+    const current = key ? key.split("\n") : [];
+    const fresh = current.filter((t) => !seen.current!.has(t));
+    seen.current = new Set(current);
+    try {
+      window.sessionStorage.setItem(SEEN_KEY, JSON.stringify(current));
+    } catch {
+      // not kept: a reload shows it again
+    }
+    if (fresh.length) {
+      setTakeover(fresh.join(" · "));
+      playSfx("alert");
+    }
+  }, [key]);
+  useEffect(() => {
+    if (!takeover) return;
+    const close = () => setTakeover(null);
+    // added after this click (if any) has finished, so the click that caused nothing closes nothing
+    const id = window.setTimeout(() => window.addEventListener("pointerdown", close, { once: true }), 0);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener("pointerdown", close);
+    };
+  }, [takeover]);
+  return { takeover, close: () => setTakeover(null) };
+}
+
 const toneOf = (v: number, warn: number, alert: number): EvaStatTone => (v >= alert ? "alert" : v >= warn ? "warn" : "default");
 
 export function App() {
   const { data, error } = useSummary(5000);
   const { route, go } = useRoute();
   const { theme, setTheme } = useTheme();
+  const { sound, setSound } = useSound();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -53,6 +108,7 @@ export function App() {
   }, []);
 
   const issues = useMemo(() => (data ? findIssues(data) : []), [data]);
+  const { takeover, close } = useTakeover(data ? issues : null);
   // a page whose source is switched off falls back to System resources
   const page: Page =
     data && ((route.page === "ai" && !data.ai.enabled) || (route.page === "containers" && !data.docker.enabled && !data.otherSites.length))
@@ -84,6 +140,16 @@ export function App() {
         onTheme={setTheme}
         show={{ system: true, ai: !data || data.ai.enabled, containers: !data || data.docker.enabled || data.otherSites.length > 0 }}
         badges={badges}
+        sound={sound}
+        onSound={setSound}
+      />
+      <EvaAlertFlash
+        open={!!takeover}
+        variant="emergency"
+        word="EMERGENCY"
+        jp="非常事態"
+        duration={4000}
+        onDone={close}
       />
       {!data ? (
         <main className="eb-main">
@@ -93,7 +159,7 @@ export function App() {
           </div>
         </main>
       ) : (
-        <main className="eb-main">
+        <main className="eb-main" key={`${page}/${route.sub ?? ""}`}>
           {issues.length || stale ? (
             <div className="eb-alarm" role="alert">
               <div className="eb-alarm-flash">
@@ -151,6 +217,7 @@ export function App() {
               </div>
 
               <SystemPanel host={data.host} />
+              <StoragePanel host={data.host} />
             </>
           ) : null}
 

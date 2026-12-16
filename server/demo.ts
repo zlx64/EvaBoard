@@ -159,8 +159,9 @@ export async function demoSummary() {
       memory: { total: 32 * GiB, used: last.mem * 0.32 * GiB, available: 32 * GiB * (1 - last.mem / 100), cached: 6.1 * GiB, swapTotal: 4 * GiB, swapUsed: 0.1 * GiB },
       zfs: { arcSize: 9.3 * GiB, arcMax: 16 * GiB, pools: [{ name: "tank", state: "ONLINE" }] },
       disks: [
-        { label: "root", path: "/", total: 1e12, used: 0.41e12, free: 0.59e12 },
-        { label: "data", path: "/data", total: 8e12, used: 7.3e12, free: 0.7e12 },
+        { label: "root", path: "/", total: 1e12, used: 0.41e12, free: 0.59e12, fsType: "ext4", source: "/dev/nvme0n1p2", read: 1.2e6 + 0.8e6 * Math.sin(now / 7000), write: 3.4e6 + 2e6 * Math.sin(now / 5000) },
+        { label: "data", path: "/data", total: 8e12, used: 7.3e12, free: 0.7e12, fsType: "zfs", source: "tank/data", read: 48e6 + 20e6 * Math.sin(now / 9000), write: 6.5e6 },
+        { label: "scratch", path: "/scratch", total: 2e12, used: 0.12e12, free: 1.88e12, fsType: "btrfs", source: "/dev/sda1", read: null, write: null },
       ],
       temps: [
         { chip: "coretemp", label: "Package id 0", celsius: 46 + 6 * Math.sin(now / 8000) },

@@ -77,21 +77,6 @@ export function SystemPanel({ host }: { host: HostSnapshot }) {
               box
             />
           ) : null}
-          {host.disks.map((d) => (
-            <EvaMeter
-              key={d.path}
-              label={`DISK ${d.label.toUpperCase()} · ${d.path}`}
-              value={d.used}
-              max={d.total}
-              low={d.total * 0.75}
-              high={d.total * 0.9}
-              optimum={0}
-              showValue
-              formatValue={(v) => `${bytes(v)} / ${bytes(d.total, 1)}`}
-              marks
-              box
-            />
-          ))}
         </div>
 
         <div className="eb-sys-side">

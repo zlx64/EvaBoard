@@ -25,10 +25,11 @@ import { playSfx } from "./sfx";
  * file block in the corner reads out the plate lines or the selected node.
  *
  * Layouts:
- * - "triad": exactly three slabs around the centre plate, the reference
+ * - "triad": three slabs around the centre plate, the reference
  *   composition. Slots go counter-clockwise from the lower right: the first
  *   node sits lower right, the second on top, the third lower left. Each
- *   slab carries a vertical verdict plate.
+ *   slab carries a vertical verdict plate. (EvaBoard: 1 to 6 slabs, see
+ *   triadSlots.)
  * - "clusters": every group is a cluster round its own hub (the node with
  *   `hub: true`, else the group's first node); the groups sit round the centre.
  *   Kubernetes nodes and their pods, regions and their vehicles.
@@ -217,27 +218,73 @@ function resolveLayout(data: EvaSystemMapData): Exclude<SystemMapLayout, "auto">
   return "ring";
 }
 
-function layoutTriad(data: EvaSystemMapData, compact: boolean): Layout {
-  const W = 720;
-  const H = compact ? 244 : 400;
-  const outer = data.nodes.filter((n) => n.id !== data.center).slice(0, 3);
-  const core = data.nodes.find((n) => n.id === data.center);
+type TriadSlot = { x: number; y: number; w: number; h: number; cuts: Corner[]; side?: "left" | "right" };
+
+/**
+ * EvaBoard addition: triad slabs for 1 to 6 nodes. Three keep the reference
+ * composition; otherwise the slabs sit in a top row and a bottom row round
+ * the centre plate (reading order), with the cut corners facing the plate and
+ * the verdict plates on the outer sides. With more than one slab on top, a
+ * header band is added so the file block and title stay clear of them.
+ */
+function triadSlots(n: number, W: number, H: number, compact: boolean): { slots: TriadSlot[]; head: number } {
   const cx = W / 2;
-  const coreY = H * (compact ? 0.585 : 0.565);
   const lowY = H * (compact ? 0.775 : 0.76);
   const lowH = H * (compact ? 0.38 : 0.34);
   const topH = H * (compact ? 0.41 : 0.37);
   const topY = H * (compact ? 0.235 : 0.245);
   const slabW = W * 0.28;
   const lowX = W * 0.205;
+  if (n === 3)
+    return {
+      head: 0,
+      slots: [
+        { x: W - lowX, y: lowY, w: slabW, h: lowH, cuts: ["tl"], side: "right" },
+        { x: cx, y: topY, w: W * 0.33, h: topH, cuts: ["bl", "br"], side: "right" },
+        { x: lowX, y: lowY, w: slabW, h: lowH, cuts: ["tr"], side: "left" },
+      ],
+    };
+  const topN = n === 1 ? 1 : n === 2 ? 0 : Math.ceil(n / 2);
+  const head = topN > 1 ? (compact ? 72 : 112) : 0;
+  const row = (k: number, top: boolean): TriadSlot[] => {
+    const y = (top ? topY : lowY) + head;
+    const h = top ? topH : lowH;
+    const inner: Corner[] = top ? ["bl", "br"] : ["tl", "tr"];
+    const left: Corner[] = top ? ["br"] : ["tr"];
+    const right: Corner[] = top ? ["bl"] : ["tl"];
+    if (k === 1) return [{ x: cx, y, w: W * 0.33, h, cuts: inner, side: "right" }];
+    if (k === 2)
+      return [
+        { x: lowX, y, w: slabW, h, cuts: left, side: "left" },
+        { x: W - lowX, y, w: slabW, h, cuts: right, side: "right" },
+      ];
+    // three across: clear of the verdict plates at both ends
+    const edge = 52;
+    const gap = 24;
+    const w = (W - edge * 2 - gap * 2) / 3;
+    return [
+      { x: edge + w / 2, y, w, h, cuts: left, side: "left" },
+      { x: cx, y, w, h, cuts: inner },
+      { x: W - edge - w / 2, y, w, h, cuts: right, side: "right" },
+    ];
+  };
+  return { head, slots: [...row(topN, true), ...row(n - topN, false)] };
+}
+
+function layoutTriad(data: EvaSystemMapData, compact: boolean): Layout {
+  const W = 720;
+  const H0 = compact ? 244 : 400;
+  const outer = data.nodes.filter((n) => n.id !== data.center).slice(0, 6);
+  const core = data.nodes.find((n) => n.id === data.center);
+  const cx = W / 2;
+  const { slots, head } = triadSlots(outer.length, W, H0, compact);
+  const H = H0 + head;
+  const coreY = H0 * (compact ? 0.585 : 0.565) + head;
   const fs = compact ? 20 : 24;
-  const slots: { x: number; y: number; w: number; h: number; cuts: Corner[]; side: "left" | "right" }[] = [
-    { x: W - lowX, y: lowY, w: slabW, h: lowH, cuts: ["tl"], side: "right" },
-    { x: cx, y: topY, w: W * 0.33, h: topH, cuts: ["bl", "br"], side: "right" },
-    { x: lowX, y: lowY, w: slabW, h: lowH, cuts: ["tr"], side: "left" },
-  ];
   const placed: Placed[] = outer.map((node, i) => {
     const s = slots[i];
+    // a long name steps the font down (to 14) before it is cut
+    const fits = (s.w - 16) / (nameOf(node).length * 0.56);
     return {
       node,
       status: node.status ?? "ok",
@@ -248,7 +295,7 @@ function layoutTriad(data: EvaSystemMapData, compact: boolean): Layout {
       cuts: s.cuts,
       cut: Math.min(s.w, s.h) * 0.42,
       core: false,
-      fs,
+      fs: Math.max(compact ? 12 : 14, Math.min(fs, Math.floor(fits))),
       verdictSide: s.side,
     };
   });
@@ -258,7 +305,8 @@ function layoutTriad(data: EvaSystemMapData, compact: boolean): Layout {
       status: core.status ?? "ok",
       x: cx,
       y: coreY,
-      w: W * 0.17,
+      // EvaBoard: wide enough for its name
+      w: Math.max(W * 0.17, nameOf(core).length * (compact ? 17 : 21) * 0.8 + 28),
       h: compact ? 30 : 38,
       cuts: [],
       cut: 0,

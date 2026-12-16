@@ -185,9 +185,15 @@ a {
   background: var(--eu-alert);
   color: var(--eu-alert-lift);
 }
-.eb-theme {
+.eb-theme,
+.eb-sound {
   align-self: center;
   flex: 0 0 auto;
+}
+.eb-sound .eu-seg-item span {
+  display: inline-block;
+  width: 1em;
+  text-align: center;
 }
 
 /* ------------------------------------------------------------------- main */
@@ -335,6 +341,54 @@ a {
 }
 .eb-panel-body {
   padding: 16px;
+}
+
+/* ------------------------------------------------------------- power-on */
+/* Each page powers on in the EVA-UI way: blocks come up one after another in
+   hard steps (Original), or ease in (Modern, Mono). Only the way in is
+   animated ("backwards" fill), so nothing is left clipped afterwards. */
+@keyframes eb-power-on {
+  0% { opacity: 0; clip-path: inset(0 0 100% 0); }
+  30% { opacity: 1; }
+  100% { opacity: 1; clip-path: inset(0 0 0 0); }
+}
+@keyframes eb-tile-on {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
+@keyframes eb-ease-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+.eb-main > * {
+  animation: eb-power-on 480ms steps(6, end) backwards;
+}
+.eb-main > :nth-child(2) { animation-delay: 110ms; }
+.eb-main > :nth-child(3) { animation-delay: 220ms; }
+.eb-main > :nth-child(4) { animation-delay: 330ms; }
+.eb-main > :nth-child(n + 5) { animation-delay: 440ms; }
+.eb-tiles > * {
+  animation: eb-tile-on 1ms linear backwards;
+}
+.eb-tiles > :nth-child(1) { animation-delay: 120ms; }
+.eb-tiles > :nth-child(2) { animation-delay: 200ms; }
+.eb-tiles > :nth-child(3) { animation-delay: 280ms; }
+.eb-tiles > :nth-child(4) { animation-delay: 360ms; }
+.eb-tiles > :nth-child(5) { animation-delay: 440ms; }
+.eb-tiles > :nth-child(6) { animation-delay: 520ms; }
+.eb-tiles > :nth-child(n + 7) { animation-delay: 600ms; }
+.eu-shell[data-fui] .eb-main > * {
+  animation: eb-ease-in 420ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+}
+.eu-shell[data-fui] .eb-tiles > * {
+  animation: eb-ease-in 360ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .eb-main > *,
+  .eb-tiles > *,
+  .eu-shell[data-fui] .eb-main > *,
+  .eu-shell[data-fui] .eb-tiles > * {
+    animation: none;
+  }
 }
 
 /* ---------------------------------------------------------------- system */
@@ -915,4 +969,33 @@ a {
   .eb-panel-jp {
     display: none;
   }
+}
+
+/* --------------------------------------------------------------- storage */
+.eb-disks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  gap: 14px;
+}
+.eb-disk {
+  min-width: 0;
+}
+.eb-disk .eu-atf-stage {
+  min-height: 250px;
+}
+.eb-disk .eu-atf-subline {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.eb-pools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font: 400 11px/1 var(--eva-mono), monospace;
+  letter-spacing: 0.06em;
+}
+.eb-ai-moving {
+  margin-top: 12px;
 }
